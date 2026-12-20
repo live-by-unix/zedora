@@ -1,0 +1,56 @@
+// Regression coverage for bugs fixed in 1.0.3/1.0.4:
+// struct impl + enum coexistence, `?` operator, string contains/
+// starts_with/ends_with, for-continue.
+struct Point { x: int, y: int }
+impl Point {
+    fn mag(self) -> int { return self.x * self.x + self.y * self.y }
+}
+enum Shape { Circle(int), Dot }
+
+func might_fail(x: int) -> Result<int, string> {
+    if (x < 0) { return Err("neg") }
+    return Ok(x * 2)
+}
+
+func describe(s: Shape) -> string {
+    return match (s) {
+        Shape::Circle(r) => "circle",
+        Shape::Dot => "dot",
+    }
+}
+
+func main() {
+    // self resolves to the struct even with an enum present
+    let p = Point { x: 3, y: 4 };
+    assert_eq(p.mag(), 25);
+    assert_eq(describe(Shape::Circle(1)), "circle");
+    assert_eq(describe(Shape::Dot), "dot");
+
+    // ? operator unwraps Ok and propagates Err
+    let v = might_fail(21)?;
+    assert_eq(v, 42);
+
+    // string contains / prefix / suffix
+    assert("hello".contains("ell"));
+    assert(!"hello".contains("x"));
+    assert("hello".starts_with("he"));
+    assert(!"hello".starts_with("ello"));
+    assert("hello".ends_with("lo"));
+    assert(!"hello".ends_with("hel"));
+    assert([1,2,3].contains(2));
+    assert(![1,2,3].contains(9));
+
+    // for-continue must still increment (native infinite-loop regression)
+    let seen = [];
+    for i in 0..5 {
+        if (i == 2) { continue };
+        seen.push(i);
+    }
+    assert_eq(seen, [0, 1, 3, 4]);
+
+    // block expressions and block-bodied closures
+    let blk = { let a = 3; let b = 4; a * b };
+    assert_eq(blk, 12);
+    let f = |x: int| { let y = x * 2; y + 1 };
+    assert_eq(f(5), 11);
+}

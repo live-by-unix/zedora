@@ -72,6 +72,7 @@ ZVal zrt_null(void);
 ZVal zrt_str_new(const char *s);
 ZVal zrt_str_new_len(const char *s, int64_t len);
 ZVal zrt_str_from_val(ZVal v);      /* stringify any value */
+ZVal zrt_cast(ZVal v, int64_t to_tag); /* `x as T` conversions */
 ZVal zrt_array_new(void);
 ZVal zrt_array_with_cap(int64_t cap);
 ZVal zrt_struct_new(int64_t type_id, int64_t nfields);

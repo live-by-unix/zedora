@@ -42,6 +42,35 @@ mod tag {
     pub const RANGE: i32 = 23;
 }
 
+fn ty_tag(ty: &Type) -> i32 {
+    match ty {
+        Type::Bool => tag::BOOL,
+        Type::Char => tag::CHAR,
+        Type::Str => tag::STR,
+        Type::Float => tag::FLOAT,
+        Type::Double => tag::DOUBLE,
+        Type::Void => tag::VOID,
+        t if matches!(
+            t,
+            Type::Int
+                | Type::I8
+                | Type::I16
+                | Type::I32
+                | Type::I64
+                | Type::I128
+                | Type::U8
+                | Type::U16
+                | Type::U32
+                | Type::U64
+                | Type::U128
+        ) =>
+        {
+            int_tag(t)
+        }
+        _ => tag::VOID,
+    }
+}
+
 fn int_tag(ty: &Type) -> i32 {
     match ty {
         Type::I8 => tag::I8,
@@ -493,7 +522,21 @@ impl<'a> Gen<'a> {
                 format!("%v{}", r)
             }
             TExprKind::Try(inner) => self.try_expr(inner),
-            TExprKind::Await(inner) | TExprKind::Cast { expr: inner, .. } => self.expr(inner),
+            TExprKind::Await(inner) => self.expr(inner),
+            TExprKind::Cast { expr: inner, ty } => {
+                let v = self.expr(inner);
+                let r = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = call {} @zrt_cast({} {}, i64 {})",
+                    r,
+                    ZVAL,
+                    ZVAL,
+                    v,
+                    ty_tag(ty) as i64
+                );
+                format!("%v{}", r)
+            }
             TExprKind::Sizeof(_) => {
                 let v = self.fresh();
                 let _ = writeln!(
@@ -2292,6 +2335,7 @@ declare %zval @zrt_null()
 declare %zval @zrt_str_new_len(ptr, i64)
 declare %zval @zrt_str_concat(%zval, %zval)
 declare %zval @zrt_str_from_val(%zval)
+declare %zval @zrt_cast(%zval, i64)
 declare i64 @zrt_str_len(%zval)
 declare i64 @zrt_str_eq(%zval, %zval)
 declare i64 @zrt_strcmp(%zval, %zval)

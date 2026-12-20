@@ -482,6 +482,57 @@ static ZVal zrt_arr_concat(ZVal a, ZVal b) {
     return r;
 }
 
+/* `x as T` — numeric/bool/char/string conversions. */
+ZVal zrt_cast(ZVal v, int64_t to_tag) {
+    int32_t tt = (int32_t)to_tag;
+    if (v.tag == tt) return v;
+    switch (tt) {
+        case ZV_BOOL: {
+            int64_t b;
+            if (is_float_tag(v.tag)) b = to_f64(v) != 0.0;
+            else if (is_int_tag(v.tag)) b = v.payload != 0;
+            else if (v.tag == ZV_STR) b = ((ZStr *)(intptr_t)v.payload)->len > 0;
+            else b = 0;
+            return zrt_bool(b);
+        }
+        case ZV_CHAR: {
+            int64_t c;
+            if (is_float_tag(v.tag)) c = (int64_t)to_f64(v);
+            else if (is_int_tag(v.tag)) c = v.payload;
+            else c = 0;
+            return zrt_char(c & 0x10FFFF);
+        }
+        case ZV_FLOAT:  return zrt_float((float)to_f64(v));
+        case ZV_DOUBLE: return zrt_double(to_f64(v));
+        case ZV_STR:    return zrt_str_from_val(v);
+        default: break;
+    }
+    /* int family targets */
+    if (is_int_tag(tt)) {
+        int64_t p;
+        if (is_float_tag(v.tag)) p = (int64_t)to_f64(v);
+        else if (is_int_tag(v.tag)) p = v.payload;
+        else if (v.tag == ZV_STR) {
+            ZStr *s = (ZStr *)(intptr_t)v.payload;
+            char *tmp = (char *)zrt_alloc((size_t)s->len + 1);
+            memcpy(tmp, s->data, (size_t)s->len); tmp[s->len] = 0;
+            p = strtoll(tmp, NULL, 10);
+        } else p = 0;
+        switch (tt) {
+            case ZV_I8:   p = (int64_t)(int8_t)p; break;
+            case ZV_I16:  p = (int64_t)(int16_t)p; break;
+            case ZV_I32:  p = (int64_t)(int32_t)p; break;
+            case ZV_U8:   p = (int64_t)(uint8_t)p; break;
+            case ZV_U16:  p = (int64_t)(uint16_t)p; break;
+            case ZV_U32:  p = (int64_t)(uint32_t)p; break;
+            default: break;
+        }
+        ZVal r = { (int32_t)tt, 0, p };
+        return r;
+    }
+    return v;
+}
+
 ZVal zrt_add(ZVal a, ZVal b) {
     if (a.tag == ZV_STR || b.tag == ZV_STR) return zrt_str_concat(a, b);
     if (a.tag == ZV_ARRAY && b.tag == ZV_ARRAY) return zrt_arr_concat(a, b);

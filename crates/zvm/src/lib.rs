@@ -169,6 +169,43 @@ fn stringify(v: &V) -> String {
     }
 }
 
+/// i64 conversion for casts — parses strings like `strtoll`.
+fn cast_i64(v: &V) -> i64 {
+    if let V::Str(s) = v {
+        let t = s.trim_start();
+        let (sign, rest) = if let Some(r) = t.strip_prefix('-') {
+            (-1i64, r)
+        } else {
+            (1i64, t.strip_prefix('+').unwrap_or(t))
+        };
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        return sign * digits.parse::<i64>().unwrap_or(0);
+    }
+    v.to_i64()
+}
+
+/// `x as T` — numeric/bool/char/string conversions.
+fn cast_val(v: V, ty: &Type) -> V {
+    match ty {
+        Type::Bool => V::Bool(v.truthy()),
+        Type::Char => match char::from_u32((v.to_i64() as u64 & 0x10FFFF) as u32) {
+            Some(c) => V::Char(c),
+            None => V::Char('\0'),
+        },
+        Type::Str => vstr(stringify(&v)),
+        Type::Float => V::F32(v.to_f64() as f32),
+        Type::Double => V::F64(v.to_f64()),
+        Type::Int | Type::I64 | Type::I128 | Type::U64 | Type::U128 => V::Int(cast_i64(&v)),
+        Type::I8 => V::Int(cast_i64(&v) as i8 as i64),
+        Type::I16 => V::Int(cast_i64(&v) as i16 as i64),
+        Type::I32 => V::Int(cast_i64(&v) as i32 as i64),
+        Type::U8 => V::Int(cast_i64(&v) as u8 as i64),
+        Type::U16 => V::Int(cast_i64(&v) as u16 as i64),
+        Type::U32 => V::Int(cast_i64(&v) as u32 as i64),
+        _ => v,
+    }
+}
+
 fn fmt_float(f: f64, is_f32: bool) -> String {
     if f.is_nan() {
         return "nan".into();
@@ -969,7 +1006,10 @@ impl<'p> Vm<'p> {
                 }
             }
             TExprKind::Await(inner) => self.expr(inner),
-            TExprKind::Cast { expr, .. } => self.expr(expr),
+            TExprKind::Cast { expr, ty } => {
+                let v = self.expr(expr);
+                cast_val(v, ty)
+            }
             TExprKind::Sizeof(_) => V::Int(16), // ZVal size
             TExprKind::Typeof(inner) => {
                 let v = self.expr(inner);

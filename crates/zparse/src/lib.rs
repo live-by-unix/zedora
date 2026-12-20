@@ -1988,6 +1988,15 @@ impl<'a> Parser<'a> {
                     interpolations: vec![],
                 }
             }
+            TokenKind::LBrace => {
+                // block expression `{ stmts; tail }`
+                let b = self.parse_block();
+                Expr {
+                    kind: ExprKind::BlockExpr(b),
+                    span: start.merge(self.span()),
+                    interpolations: vec![],
+                }
+            }
             TokenKind::Question => {
                 self.error(start, "unexpected '?'");
                 self.bump();

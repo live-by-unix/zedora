@@ -2,6 +2,16 @@
 // captured by value into a hidden environment.
 func twice(n: int) -> int { return n * 2 }
 
+func map(f: fn(int) -> int, arr: [int]) -> [int] {
+    let out = [];
+    for x in arr { out.push(f(x)) }
+    return out
+}
+
+func adder(n: int) -> fn(int) -> int {
+    return |x: int| x + n
+}
+
 func main() {
     // capture multiple locals
     let x = 10;
@@ -50,8 +60,46 @@ func main() {
     let handlers = [|v: int| v + 1, |v: int| v * 10];
     assert_eq(handlers[0](5), 6);
     assert_eq(handlers[1](5), 50);
+
+    // block-bodied closures with local bindings
+    let add2 = |a: int, b: int| { let s = a + b; s * 2 };
+    assert_eq(add2(3, 4), 14);
+
+    // captured variables are mutable and persist across calls
+    let counter = { let mut n = 0; |inc: int| { n = n + inc; n } };
+    assert_eq(counter(5), 5);
+    assert_eq(counter(5), 10);
+    assert_eq(counter(1), 11);
+
+    // block expressions
+    let blk = { let p = 3; let q = 4; p * q };
+    assert_eq(blk, 12);
+    let blk2 = { let r = 1; };
+    assert_eq(blk2.to_string(), "void");
     // implicit tail-expression return still works in typed functions
     assert_eq(implicit(21), 22);
+
+    // higher-order functions: closures as arguments
+    let basev = 100;
+    let r = map(|v: int| v + basev, [1, 2, 3]);
+    assert_eq(r, [101, 102, 103]);
+
+    // closure factories — returned closures keep their env alive
+    let add5 = adder(5);
+    let add10 = adder(10);
+    assert_eq(add5(1), 6);
+    assert_eq(add10(1), 11);
+    assert_eq(add5(100), 105);
+
+    // a closure capturing another closure
+    let f1 = adder(1);
+    let f2 = |x: int| f1(x) * 2;
+    assert_eq(f2(10), 22);
+
+    // multiple closures capturing different vars from one block
+    let pair = { let a = 1; let b = 2; [|_| a, |_| b] };
+    assert_eq(pair[0](0), 1);
+    assert_eq(pair[1](0), 2);
 }
 
 func implicit(n: int) -> int { n + 1 }

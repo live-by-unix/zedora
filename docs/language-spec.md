@@ -81,9 +81,10 @@ enum `Name::Var(p...)` or bare `Var(p...)`, `Some(x)`/`None`,
 - `Option`: `is_some`, `is_none`, `unwrap`, `unwrap_or`; bare `None` literal.
 - `Result`: `is_ok`, `is_err`, `unwrap`, `unwrap_or`.
 - `string.repeat(n)` repeats a string.
-- Closures capture enclosing locals **by value**: every local visible at the
-  closure's creation site is snapshotted into a hidden environment. Nested
-  closures capture through enclosing closures; each loop iteration captures a
-  fresh snapshot.
+- Closures capture enclosing locals into a persistent environment: captured
+  variables can be mutated inside the closure and changes persist across
+  calls. Bodies may be expressions (`|x| x + y`) or blocks
+  (`|x| { let y = x * 2; y + 1 }`). Nested closures capture through
+  enclosing closures; each loop iteration gets a fresh environment.
 - `async`/`await`, traits dispatch, generics: parsed; limited backend support.
 - No ownership/borrow checker yet — see DEVELOPMENT_STATUS.md.

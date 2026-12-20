@@ -150,22 +150,17 @@ ZVal zrt_func(int64_t tramp_ptr) {
     return zrt_func_env(tramp_ptr, NULL, 0);
 }
 
-/* Indirect call: prepend a closure's captured environment to argv.
- * Plain function values (nenv == 0) pass argv through unchanged. */
+/* Indirect call through a trampoline. The trampoline signature is
+ * ZVal (*)(int64_t argc, ZVal *argv, ZVal *env): `env` is the closure's
+ * persistent capture array (NULL for plain function values). */
 ZVal zrt_invoke(ZVal fn, ZVal *argv, int64_t argc) {
     ZClosure *c = (ZClosure *)(intptr_t)fn.payload;
     if (c == NULL) {
         ZVal v = { ZV_VOID, 0, 0 };
         return v;
     }
-    if (c->nenv <= 0) {
-        return ((ZVal (*)(int64_t, ZVal *))(intptr_t)c->tramp)(argc, argv);
-    }
-    int64_t total = c->nenv + argc;
-    ZVal *combined = (ZVal *)zrt_alloc(sizeof(ZVal) * (size_t)(total > 0 ? total : 1));
-    memcpy(combined, c->env, sizeof(ZVal) * (size_t)c->nenv);
-    if (argc > 0) memcpy(combined + c->nenv, argv, sizeof(ZVal) * (size_t)argc);
-    return ((ZVal (*)(int64_t, ZVal *))(intptr_t)c->tramp)(total, combined);
+    return ((ZVal (*)(int64_t, ZVal *, ZVal *))(intptr_t)c->tramp)(
+        argc, argv, c->env);
 }
 
 /* ---------- string ops ---------- */

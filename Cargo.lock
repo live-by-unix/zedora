@@ -1235,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "zast"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "zdiag",
  "zlex",
@@ -1243,11 +1243,11 @@ dependencies = [
 
 [[package]]
 name = "zdiag"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "zdoc"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -1260,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "zedora"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -1280,7 +1280,7 @@ dependencies = [
 
 [[package]]
 name = "zedora-lsp"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "serde",
@@ -1357,7 +1357,7 @@ dependencies = [
 
 [[package]]
 name = "zlex"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "zdiag",
 ]
@@ -1376,7 +1376,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zparse"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "zast",
  "zdiag",
@@ -1385,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "zpm"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -1401,11 +1401,11 @@ dependencies = [
 
 [[package]]
 name = "zrt"
-version = "1.0.2"
+version = "1.0.3"
 
 [[package]]
 name = "zsem"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "zast",
  "zdiag",
@@ -1415,7 +1415,7 @@ dependencies = [
 
 [[package]]
 name = "zvm"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "zast",
  "zdiag",

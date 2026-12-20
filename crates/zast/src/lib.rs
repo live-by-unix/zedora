@@ -320,6 +320,9 @@ pub enum ExprKind {
         body: Box<Expr>,
         ret: Option<TypeRef>,
     },
+    /// `{ stmts; tail_expr }` — a block used as an expression; its value is
+    /// the trailing expression-statement (Void if absent)
+    BlockExpr(Block),
     IfExpr {
         cond: Box<Expr>,
         then: Box<Expr>,

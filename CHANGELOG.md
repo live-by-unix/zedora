@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.3 — Block Closures & Persistent Captures
+
+### Language
+- **Block-bodied closures**: `|x: int| { let y = x * 2; y + 1 }` — closure bodies can now be full blocks with local bindings, statements, and a trailing expression
+- **Block expressions**: `{ stmts; tail_expr }` usable anywhere an expression is expected; the value is the trailing expression (Void if absent)
+- **Mutable persistent captures**: captured variables can be assigned inside closures and mutations persist across calls — `let c = { let mut n = 0; |i| { n = n + i; n } }` behaves like a proper stateful closure in both backends
+- **Closure factories**: functions returning closures keep the captured environment alive (`fn adder(n: int) -> fn(int) -> int { |x| x + n }`)
+
+### Fixes
+- `continue` inside `for` loops no longer skips the increment — previously caused an infinite loop in native builds (interpreter was unaffected)
+- Function signature convention: closures now take a hidden `ptr %env` parameter; capture slots alias the persistent environment directly (no per-call copying)
+
 ## 1.0.2 — Closure Captures
 
 ### Language

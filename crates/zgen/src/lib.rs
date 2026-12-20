@@ -164,21 +164,40 @@ impl<'a> Gen<'a> {
         // definitions (LLVM IR resolves forward references automatically)
         for i in 0..self.funcs.len() {
             let name = self.funcs[i].name.clone();
-            let nparams = self.funcs[i].tf.params.len();
-            let nslots = self.funcs[i].tf.slot_count.max(nparams as u32);
+            let tf0 = self.funcs[i].tf;
+            let ncap = tf0.n_captures as usize;
+            // user-facing params exclude the hidden capture prefix
+            let nuser = tf0.params.len() - ncap;
+            let nslots = tf0.slot_count.max(tf0.params.len() as u32) as usize;
+            // closures take a hidden `ptr %env` first param — capture slots
+            // alias the closure's persistent environment directly, so
+            // mutations inside the body write back to the closure
             self.out.push_str(&format!("define {} @{}(", ZVAL, name));
-            for j in 0..nparams {
-                if j > 0 {
+            let mut first = true;
+            if ncap > 0 {
+                self.out.push_str("ptr %env");
+                first = false;
+            }
+            for j in 0..nuser {
+                if !first {
                     self.out.push_str(", ");
                 }
+                first = false;
                 let _ = write!(self.out, "{} %a{}", ZVAL, j);
             }
             self.out.push_str(") {\n  entry:\n");
-            for s in 0..nslots {
+            for s in ncap..nslots {
                 let _ = writeln!(self.out, "  %slot.{} = alloca {}, align 8", s, ZVAL);
             }
-            for j in 0..nparams {
-                let _ = writeln!(self.out, "  store {} %a{}, ptr %slot.{}", ZVAL, j, j);
+            for i in 0..ncap {
+                let _ = writeln!(
+                    self.out,
+                    "  %slot.{} = getelementptr {}, ptr %env, i64 {}",
+                    i, ZVAL, i
+                );
+            }
+            for j in 0..nuser {
+                let _ = writeln!(self.out, "  store {} %a{}, ptr %slot.{}", ZVAL, j, ncap + j);
             }
             self.defer_stack.clear();
             self.defer_stack.push(Vec::new());
@@ -427,6 +446,20 @@ impl<'a> Gen<'a> {
                     r, ZVAL, p, earr, nenv
                 );
                 format!("%v{}", r)
+            }
+            TExprKind::Block { block, tail } => {
+                self.exec_block(block);
+                if self.term {
+                    // a terminator (return/break) ended the block — start a
+                    // dead block so following emissions stay valid IR
+                    let dl = self.label();
+                    let _ = writeln!(self.out, "{}:", dl);
+                    self.term = false;
+                }
+                match tail {
+                    Some(t) => self.expr(t),
+                    None => self.zero_zval(),
+                }
             }
             TExprKind::IfExpr { cond, then, else_ } => {
                 let res = self.fresh();
@@ -762,13 +795,47 @@ impl<'a> Gen<'a> {
         };
         if let Some((fi, env_exprs)) = direct {
             let fname = self.funcs[fi].name.clone();
-            let mut vals: Vec<String> = env_exprs.iter().map(|e| self.expr(e)).collect();
-            vals.extend(args.iter().map(|a| self.expr(a)));
-            let arglist = vals
-                .iter()
-                .map(|v| format!("{} {}", ZVAL, v))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let ncap = self.funcs[fi].tf.n_captures as usize;
+            // closures take a hidden env pointer — materialize the captured
+            // values into a temporary array (mutations during an immediate
+            // call are discarded, matching snapshot semantics there)
+            let env_ptr = if ncap > 0 {
+                let nenv = env_exprs.len() as i64;
+                let earr = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = alloca {}, i64 {}",
+                    earr,
+                    ZVAL,
+                    nenv.max(1)
+                );
+                for (i, ev) in env_exprs.iter().enumerate() {
+                    let v = self.expr(ev);
+                    let gp = self.fresh();
+                    let _ = writeln!(
+                        self.out,
+                        "  %v{} = getelementptr {}, ptr %v{}, i64 {}",
+                        gp, ZVAL, earr, i
+                    );
+                    let _ = writeln!(self.out, "  store {} {}, ptr %v{}", ZVAL, v, gp);
+                }
+                Some(earr)
+            } else {
+                None
+            };
+            let mut vals: Vec<String> = args.iter().map(|a| self.expr(a)).collect();
+            let mut arglist = String::new();
+            if let Some(ep) = env_ptr {
+                arglist.push_str(&format!("ptr %v{}, ", ep));
+            }
+            arglist.push_str(
+                &vals
+                    .iter()
+                    .map(|v| format!("{} {}", ZVAL, v))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            );
+            let arglist = arglist.trim_end_matches(", ").to_string();
             let r = self.fresh();
             if arglist.is_empty() {
                 let _ = writeln!(self.out, "  %v{} = call {} @{}()", r, ZVAL, fname);
@@ -1890,6 +1957,7 @@ impl<'a> Gen<'a> {
     fn exec_while(&mut self, cond: &TExpr, body: &TBlock) {
         let lc = self.label();
         let lb = self.label();
+        let li = self.label();
         let le = self.label();
         let _ = writeln!(self.out, "  br label %{}", lc);
         let _ = writeln!(self.out, "{}:", lc);
@@ -1935,6 +2003,7 @@ impl<'a> Gen<'a> {
         let _ = writeln!(self.out, "  store i64 0, ptr %v{}", islot);
         let lc = self.label();
         let lb = self.label();
+        let li = self.label();
         let le = self.label();
         let _ = writeln!(self.out, "  br label %{}", lc);
         let _ = writeln!(self.out, "{}:", lc);
@@ -1972,19 +2041,23 @@ impl<'a> Gen<'a> {
             ZVAL, item, var_slot
         );
         self.break_lbl.push(Some(le.clone()));
-        self.cont_lbl.push(Some(lc.clone()));
+        // `continue` must run the increment — it targets li, not the
+        // loop-condition label lc (which would skip the increment and
+        // loop forever)
+        self.cont_lbl.push(Some(li.clone()));
         self.defer_stack.push(Vec::new());
         self.exec_block(body);
         self.run_defers();
         self.defer_stack.pop();
         let body_dead = self.term;
         self.term = false;
-        if body_dead {
-            let _ = writeln!(self.out, "{}:", le);
-            self.break_lbl.pop();
-            self.cont_lbl.pop();
-            return;
+        if !body_dead {
+            // connect the body's final block to the increment block
+            let _ = writeln!(self.out, "  br label %{}", li);
         }
+        // increment block — reached by fallthrough/br or `continue`;
+        // dead code when every body path terminated
+        let _ = writeln!(self.out, "{}:", li);
         let iv2 = self.fresh();
         let _ = writeln!(self.out, "  %v{} = load i64, ptr %v{}", iv2, islot);
         let iv3 = self.fresh();
@@ -2059,19 +2132,23 @@ impl<'a> Gen<'a> {
     }
 
     fn emit_trampoline(&mut self, fi: usize) {
-        let (tname, fname, nargs) = {
+        let (tname, fname, nargs, ncap) = {
             let f = &self.funcs[fi];
             (
                 format!("__tramp_{}", f.name),
                 f.name.clone(),
-                f.tf.params.len(),
+                f.tf.params.len() - f.tf.n_captures as usize,
+                f.tf.n_captures as usize,
             )
         };
         self.out.push_str(&format!(
-            "define {} @{}(i64 %argc, ptr %argv) {{\n  entry:\n",
+            "define {} @{}(i64 %argc, ptr %argv, ptr %env) {{\n  entry:\n",
             ZVAL, tname
         ));
-        let mut argnames = Vec::new();
+        let mut argnames: Vec<String> = Vec::new();
+        if ncap > 0 {
+            argnames.push("ptr %env".to_string());
+        }
         for i in 0..nargs {
             let gp = self.fresh();
             let _ = writeln!(
@@ -2081,13 +2158,9 @@ impl<'a> Gen<'a> {
             );
             let av = self.fresh();
             let _ = writeln!(self.out, "  %v{} = load {}, ptr %v{}", av, ZVAL, gp);
-            argnames.push(format!("%v{}", av));
+            argnames.push(format!("{} %v{}", ZVAL, av));
         }
-        let arglist = argnames
-            .iter()
-            .map(|a| format!("{} {}", ZVAL, a))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let arglist = argnames.join(", ");
         let r = self.fresh();
         if arglist.is_empty() {
             let _ = writeln!(self.out, "  %v{} = call {} @{}()", r, ZVAL, fname);

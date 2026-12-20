@@ -28,8 +28,10 @@ pub enum V {
     Strukt(Rc<RefCell<StructV>>),
     En(Rc<RefCell<EnumV>>),
     Tup(Rc<RefCell<Vec<V>>>),
-    /// function value: funcs index + captured environment (None = plain func)
-    Func(usize, Option<Rc<Vec<V>>>),
+    /// function value: funcs index + captured environment (None = plain
+    /// func). The env is shared mutable state — writes to captured vars
+    /// inside the closure persist across calls.
+    Func(usize, Option<Rc<RefCell<Vec<V>>>>),
     Null,
 }
 
@@ -205,6 +207,9 @@ pub struct Vm<'p> {
     last_ret: V,
     /// pending `?` propagation value
     propagate: Option<V>,
+    /// non-local flow (return/break/continue) raised inside a block
+    /// *expression* — picked up by the enclosing exec_block
+    expr_flow: Option<Flow>,
     /// index into `funcs` where synthetic (closure) funcs begin
     syn_base: usize,
     pub output: String,
@@ -235,6 +240,7 @@ impl<'p> Vm<'p> {
             scopes: vec![HashMap::new()],
             last_ret: V::Void,
             propagate: None,
+            expr_flow: None,
             syn_base,
             output: String::new(),
             had_error: None,
@@ -279,7 +285,7 @@ impl<'p> Vm<'p> {
             }
         };
         let args: Vec<V> = std::env::args().skip(1).map(|a| vstr(a)).collect();
-        match self.call_tfunc(fi, &args) {
+        match self.call_tfunc(fi, &args, None) {
             Flow::Ret(v) => {
                 // only honor an integer exit code when main declares a return type
                 let declared = !matches!(fi.ret, zsem::Type::Void);
@@ -302,7 +308,7 @@ impl<'p> Vm<'p> {
         }
     }
 
-    fn call_tfunc(&mut self, f: &TFunc, args: &[V]) -> Flow {
+    fn call_tfunc(&mut self, f: &TFunc, args: &[V], env: Option<Rc<RefCell<Vec<V>>>>) -> Flow {
         self.push_scope();
         for (p, a) in f.params.iter().zip(args.iter()) {
             self.declare(&p.name, a.clone());
@@ -313,6 +319,21 @@ impl<'p> Vm<'p> {
         }
         self.last_ret = V::Void;
         let flow = self.exec_block(&f.body);
+        // write mutated captures back into the closure's persistent env
+        // (capture params are the leading n_captures params)
+        if let Some(rc) = env {
+            if f.n_captures > 0 {
+                let mut borrowed = rc.borrow_mut();
+                for i in 0..f.n_captures as usize {
+                    if let Some(p) = f.params.get(i) {
+                        let v = self.lookup(&p.name).unwrap_or(V::Void);
+                        if let Some(slot) = borrowed.get_mut(i) {
+                            *slot = v;
+                        }
+                    }
+                }
+            }
+        }
         self.pop_scope();
         if let Some(p) = self.propagate.take() {
             return Flow::Ret(p);
@@ -336,6 +357,10 @@ impl<'p> Vm<'p> {
             if self.propagate.is_some() {
                 self.pop_scope();
                 return Flow::Normal;
+            }
+            if let Some(f) = self.expr_flow.take() {
+                self.pop_scope();
+                return f;
             }
         }
         self.pop_scope();
@@ -827,9 +852,41 @@ impl<'p> Vm<'p> {
                     if vals.is_empty() {
                         None
                     } else {
-                        Some(Rc::new(vals))
+                        Some(Rc::new(RefCell::new(vals)))
                     },
                 )
+            }
+            TExprKind::Block { block, tail } => {
+                // evaluate statements in a fresh scope; a trailing
+                // expression-statement provides the value. Non-local flow
+                // (return/break/continue) is forwarded via expr_flow.
+                self.push_scope();
+                let mut flow = Flow::Normal;
+                for st in &block.stmts {
+                    flow = self.exec_stmt(st);
+                    if !matches!(flow, Flow::Normal)
+                        || self.propagate.is_some()
+                        || self.expr_flow.is_some()
+                    {
+                        break;
+                    }
+                }
+                let v = if matches!(flow, Flow::Normal)
+                    && self.propagate.is_none()
+                    && self.expr_flow.is_none()
+                {
+                    match tail {
+                        Some(t) => self.expr(t),
+                        None => V::Void,
+                    }
+                } else {
+                    V::Void
+                };
+                if !matches!(flow, Flow::Normal) && self.expr_flow.is_none() {
+                    self.expr_flow = Some(flow);
+                }
+                self.pop_scope();
+                v
             }
             TExprKind::IfExpr { cond, then, else_ } => {
                 let c = self.expr(cond);
@@ -1097,20 +1154,22 @@ impl<'p> Vm<'p> {
                 }
                 // funcs are &TFunc borrowed from prog — need owned clone of ref
                 let tf = self.funcs[*idx];
-                // prepend captured environment to the argument list
+                // captured values lead the argument list (hidden params);
+                // the env cell is passed so mutations write back
                 let full_args;
                 let args = match env {
-                    Some(e) if !e.is_empty() => {
+                    Some(e) => {
                         full_args = e
+                            .borrow()
                             .iter()
                             .cloned()
                             .chain(args.iter().cloned())
                             .collect::<Vec<_>>();
                         &full_args
                     }
-                    _ => args,
+                    None => args,
                 };
-                match self.call_tfunc(tf, args) {
+                match self.call_tfunc(tf, args, env.clone()) {
                     Flow::Ret(v) => {
                         if let Some(p) = self.propagate.take() {
                             self.propagate = Some(p);
@@ -1143,7 +1202,7 @@ impl<'p> Vm<'p> {
             None => return V::Void,
         };
         let tf = self.funcs[fi];
-        match self.call_tfunc(tf, args) {
+        match self.call_tfunc(tf, args, None) {
             Flow::Ret(v) => v,
             Flow::Propagate(v) => {
                 self.propagate = Some(v);

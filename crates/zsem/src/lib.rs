@@ -505,6 +505,11 @@ pub enum TExprKind {
         /// prepended to user args when the closure is called
         env: Vec<TExpr>,
     }, // index into program funcs (synthetic)
+    /// `{ stmts; tail }` block expression — value is `tail` (or Void)
+    Block {
+        block: TBlock,
+        tail: Option<Box<TExpr>>,
+    },
     IfExpr {
         cond: Box<TExpr>,
         then: Box<TExpr>,
@@ -2465,6 +2470,20 @@ impl<'a, 'b> Checker<'a, 'b> {
                         Box::new(fret)
                     )
                 )
+            }
+            ExprKind::BlockExpr(b) => {
+                let mut tb = self.block(b);
+                // a trailing expression-statement is the block's value
+                let tail = if matches!(tb.stmts.last().map(|s| &s.kind), Some(TStmtKind::Expr(_))) {
+                    match tb.stmts.pop().unwrap().kind {
+                        TStmtKind::Expr(e) => Some(Box::new(e)),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let ty = tail.as_ref().map(|t| t.ty.clone()).unwrap_or(Type::Void);
+                te!(TExprKind::Block { block: tb, tail }, ty)
             }
             ExprKind::IfExpr { cond, then, else_ } => {
                 let c = self.expr(cond);

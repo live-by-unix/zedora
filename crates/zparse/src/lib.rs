@@ -1840,36 +1840,36 @@ impl<'a> Parser<'a> {
                     if self.eat(&TokenKind::OrOr) {
                         // `(|| body)` — empty params
                     } else {
-                    self.bump();
-                    if !self.eat(&TokenKind::Pipe) {
-                        loop {
-                            let pname = if let TokenKind::Ident(s) = &self.tok().kind {
-                                let s = s.clone();
-                                self.bump();
-                                s
-                            } else {
-                                self.error(self.span(), "expected closure parameter");
-                                self.bump();
-                                String::new()
-                            };
-                            let ty = if self.eat(&TokenKind::Colon) {
-                                Some(self.parse_type())
-                            } else {
-                                None
-                            };
-                            params.push(Param {
-                                name: pname,
-                                ty,
-                                span: start,
-                                is_mut: false,
-                                is_ref: false,
-                            });
-                            if !self.eat(&TokenKind::Comma) {
-                                break;
+                        self.bump();
+                        if !self.eat(&TokenKind::Pipe) {
+                            loop {
+                                let pname = if let TokenKind::Ident(s) = &self.tok().kind {
+                                    let s = s.clone();
+                                    self.bump();
+                                    s
+                                } else {
+                                    self.error(self.span(), "expected closure parameter");
+                                    self.bump();
+                                    String::new()
+                                };
+                                let ty = if self.eat(&TokenKind::Colon) {
+                                    Some(self.parse_type())
+                                } else {
+                                    None
+                                };
+                                params.push(Param {
+                                    name: pname,
+                                    ty,
+                                    span: start,
+                                    is_mut: false,
+                                    is_ref: false,
+                                });
+                                if !self.eat(&TokenKind::Comma) {
+                                    break;
+                                }
                             }
+                            self.expect(&TokenKind::Pipe, "'|'");
                         }
-                        self.expect(&TokenKind::Pipe, "'|'");
-                    }
                     }
                     let body = self.parse_expr();
                     self.expect(&TokenKind::RParen, "')'");

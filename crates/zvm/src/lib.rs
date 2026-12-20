@@ -650,9 +650,10 @@ impl<'p> Vm<'p> {
         match &e.kind {
             TExprKind::Lit(l) => lit_to_v(l),
             TExprKind::Var { name, .. } => self.lookup(name).unwrap_or(V::Void),
-            TExprKind::Global { func: Some(fi), .. } => {
-                V::Func(self.sig_to_func.get(fi).copied().unwrap_or(usize::MAX), None)
-            }
+            TExprKind::Global { func: Some(fi), .. } => V::Func(
+                self.sig_to_func.get(fi).copied().unwrap_or(usize::MAX),
+                None,
+            ),
             TExprKind::Global { func: None, .. } => {
                 // module const — evaluate lazily each access (consts are pure)
                 self.eval_const(e)

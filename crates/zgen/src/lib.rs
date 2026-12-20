@@ -261,11 +261,8 @@ impl<'a> Gen<'a> {
                         let p = self.fresh();
                         let _ = writeln!(self.out, "  %v{} = ptrtoint ptr @{} to i64", p, tname);
                         let r = self.fresh();
-                        let _ = writeln!(
-                            self.out,
-                            "  %v{} = call {} @zrt_func(i64 %v{})",
-                            r, ZVAL, p
-                        );
+                        let _ =
+                            writeln!(self.out, "  %v{} = call {} @zrt_func(i64 %v{})", r, ZVAL, p);
                         return format!("%v{}", r);
                     }
                 }

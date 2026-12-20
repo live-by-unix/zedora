@@ -6,6 +6,7 @@ impl Point {
     fn mag(self) -> int { return self.x * self.x + self.y * self.y }
 }
 enum Shape { Circle(int), Dot }
+struct I2 { v: int }
 
 func might_fail(x: int) -> Result<int, string> {
     if (x < 0) { return Err("neg") }
@@ -54,6 +55,7 @@ func main() {
     let f = |x: int| { let y = x * 2; y + 1 };
     assert_eq(f(5), 11);
     cast_checks();
+    misc_checks();
 }
 
 func cast_checks() {
@@ -68,4 +70,23 @@ func cast_checks() {
     assert_eq(42 as string, "42");
     assert_eq(300 as u8, 44);
     assert_eq((7.9 as float) as int, 7);
+}
+
+func misc_checks() {
+    // ?? must not emit instructions after a terminator (IR bug)
+    let n: int = 5;
+    assert_eq(n ?? 9, 5);
+    let mut z = null;
+    let w = z ?? "fallback";
+    assert_eq(w, "fallback");
+
+    // typeof / sizeof
+    assert_eq(typeof(42), "int");
+    assert_eq(typeof(1.5), "double");
+    assert_eq(sizeof(int), 16);
+
+    // nested struct mutation + multi-payload enum
+    let mut o2 = I2 { v: 1 };
+    o2.v = 9;
+    assert_eq(o2.v, 9);
 }

@@ -768,13 +768,13 @@ impl<'a> Gen<'a> {
                     tag::NULL as i64
                 );
                 let (lnull, lkeep, ljoin) = (self.label(), self.label(), self.label());
+                let res = self.fresh();
+                let _ = writeln!(self.out, "  %v{} = alloca {}", res, ZVAL);
                 let _ = writeln!(
                     self.out,
                     "  br i1 %v{}, label %{}, label %{}",
                     isnull, lnull, lkeep
                 );
-                let res = self.fresh();
-                let _ = writeln!(self.out, "  %v{} = alloca {}", res, ZVAL);
                 let _ = writeln!(self.out, "{}:", lnull);
                 let r = self.expr(rhs);
                 let _ = writeln!(self.out, "  store {} {}, ptr %v{}", ZVAL, r, res);

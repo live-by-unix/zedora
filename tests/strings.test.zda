@@ -1,0 +1,7 @@
+import std.string
+func main() {
+    assert(string.repeat("ab", 3) == "ababab")
+    assert(string.reverse("zed") == "dez")
+    assert(string.starts_with("hello", "he"))
+    assert(string.ends_with("hello", "lo"))
+}

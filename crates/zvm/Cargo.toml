@@ -1,0 +1,10 @@
+[package]
+name = "zvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+zdiag = { path = "../zdiag" }
+zast = { path = "../zast" }
+zsem = { path = "../zsem" }

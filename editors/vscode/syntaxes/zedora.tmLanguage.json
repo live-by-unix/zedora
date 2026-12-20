@@ -1,0 +1,60 @@
+{
+  "scopeName": "source.zedora",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#functions" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.zedora", "match": "//.*$" },
+        { "name": "comment.block.zedora", "begin": "/\\*", "end": "\\*/" },
+        { "name": "comment.line.documentation.zedora", "match": "///.*$" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        { "name": "string.quoted.double.zedora", "begin": "\"", "end": "\"", "patterns": [
+          { "name": "constant.character.escape.zedora", "match": "\\\\." },
+          { "name": "meta.interpolation.zedora", "begin": "\\{", "end": "\\}", "patterns": [{ "include": "#expressions" }] }
+        ]}
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.integer.zedora", "match": "\\b(0x[0-9a-fA-F_]+|0b[01_]+|0o[0-7_]+|[0-9][0-9_]*)(u8|u16|u32|u64|u128|i8|i16|i32|i64|i128)?\\b" },
+        { "name": "constant.numeric.float.zedora", "match": "\\b[0-9][0-9_]*\\.[0-9_]+([eE][+-]?[0-9]+)?(f32|f64)?\\b" }
+      ]
+    },
+    "keywords": {
+      "patterns": [{
+        "name": "keyword.control.zedora",
+        "match": "\\b(func|struct|class|enum|impl|trait|let|var|const|if|else|while|for|in|loop|match|return|break|continue|import|use|pub|async|await|try|defer|type|where|self|true|false|null|new|as|is|not|and|or)\\b"
+      }]
+    },
+    "types": {
+      "patterns": [{
+        "name": "support.type.zedora",
+        "match": "\\b(int|i8|i16|i32|i64|i128|u8|u16|u32|u64|u128|float|double|bool|char|string|void|dyn|Option|Result)\\b"
+      }]
+    },
+    "functions": {
+      "patterns": [
+        { "name": "entity.name.function.zedora", "match": "\\b(func)\\s+([A-Za-z_][A-Za-z0-9_]*)" },
+        { "name": "support.function.builtin.zedora", "match": "\\b(print|println|eprint|eprintln|input|exit|panic|assert|assert_eq|len|type_name)\\b" }
+      ]
+    },
+    "operators": {
+      "patterns": [{
+        "name": "keyword.operator.zedora",
+        "match": "=>|==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|<<=|>>=|->|::|<<|>>|[-+*/%=<>!&|^~?:.]"
+      }]
+    },
+    "expressions": { "patterns": [{ "include": "#numbers" }, { "include": "#strings" }, { "include": "#keywords" }, { "include": "#types" }] }
+  }
+}

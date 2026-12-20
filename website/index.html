@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zedora — a modern systems language</title>
+<meta name="description" content="Zedora is a statically typed, AOT-compiled programming language with a Rust compiler, LLVM backend, package manager, and editor tooling.">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+</head>
+<body>
+<nav>
+  <div class="brand">⚡ Zedora</div>
+  <div class="links">
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="#example">Example</a>
+    <a href="https://github.com/live-by-unix/zedora">GitHub</a>
+  </div>
+</nav>
+<header class="hero">
+  <h1>A language for the next decade of systems work</h1>
+  <p class="tag">Statically typed. Ahead-of-time native compilation.<br>Readable like Python, fast like Rust.</p>
+  <pre class="code"><code><span class="kw">func</span> main() {
+    <span class="kw">let</span> name = <span class="str">"Zedora"</span>
+    println(<span class="str">"Welcome to {name}!"</span>)
+}</code></pre>
+  <div class="cta">
+    <a class="btn" href="https://github.com/live-by-unix/zedora">Get started</a>
+    <a class="btn ghost" href="https://github.com/live-by-unix/zedora#readme">Documentation</a>
+  </div>
+</header>
+<section id="features">
+  <h2>Everything you need, one toolchain</h2>
+  <div class="grid">
+    <div class="card"><h3>Native AOT</h3><p>Compiles to LLVM IR and links real native binaries via clang — no interpreter in the hot path.</p></div>
+    <div class="card"><h3>Modern type system</h3><p>Structs, enums, traits, generics, Option/Result, pattern matching, and string interpolation.</p></div>
+    <div class="card"><h3>zpm</h3><p>A real package manager: semver resolution, lockfiles, checksums, publishing, auditing.</p></div>
+    <div class="card"><h3>zedora-lsp</h3><p>Diagnostics, completion, hover, symbols, formatting and semantic tokens for VS Code and Zed.</p></div>
+    <div class="card"><h3>zdoc</h3><p>API documentation generated straight from <code>///</code> doc comments.</p></div>
+    <div class="card"><h3>BSD-3-Clause</h3><p>Open source, permissive license, built in the open on GitHub.</p></div>
+  </div>
+</section>
+<section id="install">
+  <h2>Install</h2>
+  <pre class="code"><code><span class="cmt"># build from source (requires Rust + clang/LLVM)</span>
+git clone https://github.com/live-by-unix/zedora
+cd zedora && cargo build --release
+
+<span class="cmt"># create and run a project</span>
+zedora new MyApp && cd MyApp
+zedora run</code></pre>
+</section>
+<section id="example">
+  <h2>Example</h2>
+  <pre class="code"><code><span class="kw">import</span> std.math
+
+<span class="kw">struct</span> Point { x: <span class="ty">int</span>, y: <span class="ty">int</span> }
+
+<span class="kw">func</span> fib(n: <span class="ty">int</span>) -> <span class="ty">int</span> {
+  <span class="kw">if</span> (n &lt; <span class="num">2</span>) { <span class="kw">return</span> n }
+  <span class="kw">return</span> fib(n - <span class="num">1</span>) + fib(n - <span class="num">2</span>)
+}
+
+<span class="kw">func</span> main() {
+  <span class="kw">let</span> p = Point { x: <span class="num">3</span>, y: <span class="num">4</span> }
+  <span class="kw">for</span> i <span class="kw">in</span> <span class="num">0</span>..<span class="num">10</span> {
+    println(<span class="str">"fib({i}) = {fib(i)}  gcd={math.gcd(12, 18)}"</span>)
+  }
+}</code></pre>
+</section>
+<footer>
+  <p>Zedora is open source under the BSD-3-Clause license.</p>
+  <p><a href="https://github.com/live-by-unix/zedora">Repository</a> · <a href="https://github.com/live-by-unix/zedora/blob/main/DEVELOPMENT_STATUS.md">Status</a> · <a href="https://github.com/live-by-unix/zedora/blob/main/docs/language-spec.md">Language spec</a></p>
+</footer>
+<script src="js/main.js"></script>
+</body>
+</html>

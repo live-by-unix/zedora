@@ -1,0 +1,84 @@
+{
+  "name": "zedora-language-support",
+  "displayName": "Zedora Language Support",
+  "description": "Syntax highlighting, IntelliSense, and debugging for the Zedora language (.zda)",
+  "version": "1.0.0",
+  "publisher": "live-by-unix",
+  "license": "BSD-3-Clause",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:zedora"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "zedora",
+        "aliases": [
+          "Zedora",
+          "zedora",
+          "zda"
+        ],
+        "extensions": [
+          ".zda"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "zedora",
+        "scopeName": "source.zedora",
+        "path": "./syntaxes/zedora.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Zedora",
+      "properties": {
+        "zedora.path": {
+          "type": "string",
+          "default": "zedora",
+          "description": "Path to the zedora compiler"
+        },
+        "zedora.lsp.path": {
+          "type": "string",
+          "default": "zedora-lsp",
+          "description": "Path to zedora-lsp"
+        }
+      }
+    },
+    "debuggers": [
+      {
+        "type": "zedora",
+        "label": "Zedora Debug",
+        "program": "./src/debugAdapter.js",
+        "runtime": "node"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "zedora",
+        "path": "./snippets/zedora.json"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "^5",
+    "@types/vscode": "^1.85",
+    "vsce": "^2"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

@@ -1,0 +1,9 @@
+[package]
+name = "zast"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+zdiag = { path = "../zdiag" }
+zlex = { path = "../zlex" }

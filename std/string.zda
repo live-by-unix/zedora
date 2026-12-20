@@ -1,0 +1,73 @@
+//! String utility functions.
+//!
+//! Import with `import std.string` — call as `string.repeat("ab", 3)`.
+
+/// Repeat `s` `n` times.
+pub func repeat(s: string, n: int) -> string {
+    var out = ""
+    var i = 0
+    while (i < n) {
+        out += s
+        i += 1
+    }
+    return out
+}
+
+/// Join array elements with a separator.
+pub func join(parts: [string], sep: string) -> string {
+    var out = ""
+    var i = 0
+    while (i < parts.len()) {
+        if (i > 0) { out += sep }
+        out += parts[i]
+        i += 1
+    }
+    return out
+}
+
+/// Reverse a string by characters.
+pub func reverse(s: string) -> string {
+    var out = ""
+    var i = s.len()
+    while (i > 0) {
+        i -= 1
+        out += s[i]
+    }
+    return out
+}
+
+/// Pad `s` on the left with `c` until it reaches `width`.
+pub func pad_left(s: string, width: int, c: string) -> string {
+    var out = s
+    while (out.len() < width) { out = c + out }
+    return out
+}
+
+/// Pad `s` on the right with `c` until it reaches `width`.
+pub func pad_right(s: string, width: int, c: string) -> string {
+    var out = s
+    while (out.len() < width) { out += c }
+    return out
+}
+
+/// Whether `s` starts with `prefix`.
+pub func starts_with(s: string, prefix: string) -> bool {
+    if (prefix.len() > s.len()) { return false }
+    var i = 0
+    while (i < prefix.len()) {
+        if (s[i] != prefix[i]) { return false }
+        i += 1
+    }
+    return true
+}
+
+/// Whether `s` ends with `suffix`.
+pub func ends_with(s: string, suffix: string) -> bool {
+    if (suffix.len() > s.len()) { return false }
+    var i = 0
+    while (i < suffix.len()) {
+        if (s[s.len() - suffix.len() + i] != suffix[i]) { return false }
+        i += 1
+    }
+    return true
+}

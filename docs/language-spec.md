@@ -1,0 +1,75 @@
+# Zedora Language Specification (v1.0.0 draft)
+
+This document describes the syntax and semantics **as implemented** by the
+Zedora compiler. It is kept in sync with `crates/zparse`, `crates/zsem`,
+`crates/zvm`, and `crates/zgen`.
+
+## Lexical structure
+
+- Comments: `// line`, `/* block */`, `///` doc comments (attached to items).
+- Identifiers: `[A-Za-z_][A-Za-z0-9_]*`.
+- Numbers: decimal, `0x`, `0b`, `0o`; optional suffixes `i8..i128`, `u8..u128`, `f32`, `f64`.
+- Strings: `"..."` with escapes `\n \t \r \\ \" \{` and interpolation `"{expr}"`.
+- Chars: `'a'`, `'.'` with same escapes.
+- Semicolons are optional; newlines are not significant.
+
+## Program structure
+
+A `.zda` file is a module. Top-level items:
+
+```zedora
+import std.math            // dotted path; `as` alias and `{ a, b as c }` selection
+pub func name(params) -> ret { ... }
+struct Point { x: int, y: int }
+class Widget { ... }
+enum Shape { Circle(int), Rect(int, int) }
+trait Drawable { func draw(self) }
+impl Point { func norm(self) -> double { ... } }
+type Name = Other
+const PI = 3.14
+module inner { ... }
+```
+
+## Statements
+
+`let x = e` (immutable), `var x = e` / `var x: T = e` (mutable),
+`const`, assignment `=`, `+= -= *= /= %=`, expression statements,
+`return [e]`, `if (c) {} else {}` / `else if`, `while (c) {}`,
+`for x in iter {}` (arrays, strings→chars, ranges `a..b`/`a..=b`),
+`loop {}` with `break`/`continue`, `match (e) { Pat => body, ... }`,
+`defer e`, blocks `{ ... }`.
+
+## Expressions
+
+Literals, paths (`a.b.c`), calls, method calls, field access, indexing
+`s[i]` and `s[i] = v`, unary `- ! ~ * &`, binary arithmetic/comparison/
+bitwise/logical (`&&` `||` short-circuit), `??` null-coalescing,
+`as` casts, ranges `a..b`, `expr?` propagation, `await`, `typeof(e)`,
+`new T(args)`, array literals `[a, b]`, tuple `(a, b)`, struct literals
+`Name { f: e }`, enum literals `Name::Var(args)` or `Var(args)`,
+closures `|x: T| expr` and `(|x| block)`, `if` expressions, `match`
+expressions, parenthesized expressions.
+
+## Types
+
+Primitives: `bool char string int i8 i16 i32 i64 i128 u8 u16 u32 u64 u128
+float double void dyn`. Composites: `[T]` arrays, `(T, U)` tuples,
+`S?`/`Option<T>`, `Result<T, E>`, `fn(A) -> R`, user structs/enums,
+`&T` references (partial). Generic syntax `Name<T>` is parsed; full
+monomorphization is not yet implemented.
+
+## Patterns
+
+`_`, literals, bindings `x`, tuples `(a, b)`, struct `Name { f: p }`,
+enum `Name::Var(p...)` or bare `Var(p...)`, `Some(x)`/`None`,
+`Ok(x)`/`Err(e)`, or-patterns `A | B`, ranges `a..b`.
+
+## Semantics notes (v1)
+
+- All values are 16-byte tagged values at runtime (`ZVal`).
+- Integers are i64; `i128`/`u128` accepted syntactically.
+- `&&`/`||` short-circuit and yield `bool`.
+- `match` requires exhaustive-looking arms but does not enforce exhaustiveness.
+- Closures capture nothing (v1 limitation).
+- `async`/`await`, traits dispatch, generics: parsed; limited backend support.
+- No ownership/borrow checker yet — see DEVELOPMENT_STATUS.md.

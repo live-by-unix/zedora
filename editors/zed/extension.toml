@@ -1,0 +1,17 @@
+# Zedora language support for Zed
+id = "zedora"
+name = "Zedora"
+version = "1.0.0"
+authors = ["live-by-unix"]
+license = "BSD-3-Clause"
+description = "Zedora language support: syntax highlighting, LSP (zedora-lsp), formatting."
+repository = "https://github.com/live-by-unix/zedora"
+
+[grammars]
+zedora = { path = "grammars/zedora.scm", name = "zedora" }
+
+[languages]
+zedora = { name = "Zedora", grammar = "zedora", path_suffixes = ["zda"] }
+
+[language_servers]
+zedora-lsp = { name = "zedora-lsp", binary = { path = "zedora-lsp" } }

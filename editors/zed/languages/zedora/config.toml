@@ -1,0 +1,14 @@
+name = "Zedora"
+path_suffixes = ["zda"]
+line_comments = ["//"]
+block_comment = { start = "/*", end = "*/" }
+
+[brackets]
+pairs = [
+  { start = "{", end = "}" },
+  { start = "[", end = "]" },
+  { start = "(", end = ")" },
+]
+
+[indent]
+tab_size = 4

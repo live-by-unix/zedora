@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/zdiag",
+    "crates/zlex",
+    "crates/zast",
+    "crates/zparse",
+    "crates/zsem",
+    "crates/zvm",
+    "crates/zgen",
+    "crates/zrt",
+    "src",
+    "zpm",
+    "zdoc",
+    "zls",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "BSD-3-Clause"
+authors = ["live-by-unix"]
+repository = "https://github.com/live-by-unix/zedora"
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+sha2 = "0.10"
+flate2 = "1"
+tar = "0.4"
+walkdir = "2"
+reqwest = { version = "0.12", features = ["blocking", "json"], default-features = false }
+thiserror = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

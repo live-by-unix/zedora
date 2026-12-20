@@ -1,0 +1,9 @@
+import std.math
+func main() {
+    assert(math.gcd(48, 18) == 6)
+    assert(math.lcm(4, 6) == 12)
+    assert(math.factorial(5) == 120)
+    assert(math.power(2, 10) == 1024)
+    assert(math.clamp(9, 0, 5) == 5)
+    assert(math.sum([1, 2, 3, 4]) == 10)
+}

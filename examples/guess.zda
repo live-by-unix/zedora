@@ -1,0 +1,23 @@
+import std.math
+
+struct Player {
+    name: string,
+    score: int,
+}
+
+enum GameResult {
+    Win(int),
+    Lose,
+    Draw,
+}
+
+func main() {
+    let p = Player { name: "zed", score: 100 }
+    println("{p.name} scored {p.score}")
+    let r = GameResult::Win(p.score + math.gcd(12, 18))
+    match (r) {
+        GameResult::Win(points) => println("won {points} points!"),
+        GameResult::Lose => println("lost"),
+        GameResult::Draw => println("draw"),
+    }
+}

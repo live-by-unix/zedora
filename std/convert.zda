@@ -1,0 +1,27 @@
+//! Value conversion helpers.
+//!
+//! Import with `import std.convert`.
+
+/// Convert any printable value to a string via interpolation.
+pub func to_string(x: dyn) -> string {
+    return "{x}"
+}
+
+/// Parse a decimal integer string. Returns 0 on invalid input.
+pub func parse_int(s: string) -> int {
+    var n = 0
+    var i = 0
+    var neg = false
+    if (s.len() > 0 && s[0] == '-') {
+        neg = true
+        i = 1
+    }
+    while (i < s.len()) {
+        let c = s[i]
+        if (c < '0' || c > '9') { return 0 }
+        n = n * 10 + (c as int - '0' as int)
+        i += 1
+    }
+    if (neg) { return 0 - n }
+    return n
+}

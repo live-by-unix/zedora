@@ -1,0 +1,22 @@
+//! Minimal HTTP-style server sketch using Zedora's type system.
+struct Request {
+    method: string,
+    path: string,
+}
+
+struct Response {
+    status: int,
+    body: string,
+}
+
+func handle(req: Request) -> Response {
+    if (req.path == "/") {
+        return Response { status: 200, body: "Hello, Zedora!" }
+    }
+    return Response { status: 404, body: "not found" }
+}
+
+func main() {
+    let r = handle(Request { method: "GET", path: "/" })
+    println("status={r.status} body={r.body}")
+}

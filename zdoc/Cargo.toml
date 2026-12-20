@@ -1,0 +1,18 @@
+[package]
+name = "zdoc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zdoc"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+zdiag = { path = "../crates/zdiag" }
+zlex = { path = "../crates/zlex" }
+zast = { path = "../crates/zast" }
+zparse = { path = "../crates/zparse" }
+walkdir = { workspace = true }

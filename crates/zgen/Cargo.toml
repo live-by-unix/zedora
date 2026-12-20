@@ -1,0 +1,11 @@
+[package]
+name = "zgen"
+version = "1.0.0"
+edition = "2021"
+description = "Zedora LLVM IR backend (AOT native code generation)"
+license = "BSD-3-Clause"
+
+[dependencies]
+zast = { path = "../zast" }
+zsem = { path = "../zsem" }
+zdiag = { path = "../zdiag" }

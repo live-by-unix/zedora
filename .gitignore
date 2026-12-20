@@ -1,0 +1,11 @@
+/target
+/build
+/dist
+*.ll
+*.o
+*.bc
+/vendor
+Zedora.lock
+!.zedora-lock-keep
+.DS_Store
+node_modules/

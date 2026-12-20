@@ -1,0 +1,25 @@
+[package]
+name = "zedora"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zedora"
+path = "main.rs"
+
+[dependencies]
+zdiag = { path = "../crates/zdiag" }
+zlex = { path = "../crates/zlex" }
+zast = { path = "../crates/zast" }
+zparse = { path = "../crates/zparse" }
+zsem = { path = "../crates/zsem" }
+zvm = { path = "../crates/zvm" }
+zgen = { path = "../crates/zgen" }
+zrt = { path = "../crates/zrt" }
+clap = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+walkdir = { workspace = true }

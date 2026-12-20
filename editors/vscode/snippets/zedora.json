@@ -1,0 +1,11 @@
+{
+  "Function": { "prefix": "fn", "body": "func ${1:name}(${2:params})${3: -> ret} {\n\t$0\n}", "description": "Function" },
+  "Struct": { "prefix": "st", "body": "struct ${1:Name} {\n\t${2:field}: ${3:type},\n}", "description": "Struct" },
+  "Enum": { "prefix": "en", "body": "enum ${1:Name} {\n\t${2:Variant},\n}", "description": "Enum" },
+  "If": { "prefix": "if", "body": "if (${1:cond}) {\n\t$0\n}", "description": "If statement" },
+  "For": { "prefix": "for", "body": "for ${1:x} in ${2:iter} {\n\t$0\n}", "description": "For loop" },
+  "While": { "prefix": "wh", "body": "while (${1:cond}) {\n\t$0\n}", "description": "While loop" },
+  "Match": { "prefix": "ma", "body": "match (${1:expr}) {\n\t${2:Pattern} => {\n\t\t$0\n\t},\n}", "description": "Match expression" },
+  "Main": { "prefix": "main", "body": "func main() {\n\tprintln(\"Hello, Zedora!\")\n}", "description": "Main function" },
+  "Impl": { "prefix": "impl", "body": "impl ${1:Type} {\n\tfunc ${2:method}(${3:params}) {\n\t\t$0\n\t}\n}", "description": "Impl block" }
+}

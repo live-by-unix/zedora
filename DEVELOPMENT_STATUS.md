@@ -50,12 +50,12 @@
 
 ## In progress / remaining
 - [ ] `zedora lint`, `zedora doc` subcommands
-- [ ] closure captures (enclosing locals)
+- [x] closure captures (enclosing locals, by value)
 - [ ] generics monomorphization, trait dispatch, async/await backends
 - [ ] ownership/borrow checking
 
 ## Known bugs / limitations
-- Closures cannot capture enclosing locals (v1); synthetic funcs checked with empty imports
+- Closures capture by value (snapshot semantics); no capture-by-reference/mutable-capture escape hatch yet
 - `async/await`, traits dispatch, generics monomorphization are parsed/partially checked but not fully implemented in backends
 - `i128/u128` etc. exist in type system but runtime ops treat all ints as i64
 - `zrt_truthy` declared `i1` in IR while C returns i64 0/1 (works; values are 0/1)

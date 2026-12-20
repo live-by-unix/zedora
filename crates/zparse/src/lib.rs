@@ -1773,6 +1773,20 @@ impl<'a> Parser<'a> {
                     interpolations: vec![],
                 }
             }
+            TokenKind::OrOr => {
+                // `|| expr` — empty-parameter closure (|| lexes as one token)
+                self.bump();
+                let body = self.parse_expr_bp(0);
+                Expr {
+                    kind: ExprKind::Closure {
+                        params: vec![],
+                        body: Box::new(body),
+                        ret: None,
+                    },
+                    span: start.merge(self.span()),
+                    interpolations: vec![],
+                }
+            }
             TokenKind::Pipe => {
                 // lambda `|x, y: int| expr` or `|| expr`
                 self.bump();
@@ -1819,11 +1833,14 @@ impl<'a> Parser<'a> {
             }
             TokenKind::LParen => {
                 self.bump();
-                // lambda `|x| ...` or `(a, b)` tuple or parenthesized
-                if self.check(&TokenKind::Pipe) {
+                // lambda `|x| ...` / `(|| ...)` or `(a, b)` tuple or parenthesized
+                if self.check(&TokenKind::Pipe) || self.check(&TokenKind::OrOr) {
                     // closure
-                    self.bump();
                     let mut params = Vec::new();
+                    if self.eat(&TokenKind::OrOr) {
+                        // `(|| body)` — empty params
+                    } else {
+                    self.bump();
                     if !self.eat(&TokenKind::Pipe) {
                         loop {
                             let pname = if let TokenKind::Ident(s) = &self.tok().kind {
@@ -1853,8 +1870,10 @@ impl<'a> Parser<'a> {
                         }
                         self.expect(&TokenKind::Pipe, "'|'");
                     }
+                    }
                     let body = self.parse_expr();
-                    return Expr {
+                    self.expect(&TokenKind::RParen, "')'");
+                    let expr = Expr {
                         kind: ExprKind::Closure {
                             params,
                             body: Box::new(body),
@@ -1863,6 +1882,7 @@ impl<'a> Parser<'a> {
                         span: start.merge(self.span()),
                         interpolations: vec![],
                     };
+                    return self.parse_postfix(expr);
                 }
                 let first = self.parse_expr();
                 if self.eat(&TokenKind::Comma) {
@@ -1978,6 +1998,18 @@ impl<'a> Parser<'a> {
                     start,
                     format!("expected expression, found {}", describe(&self.tok().kind)),
                 );
+                if self.at_eof() {
+                    // bump() does not advance past EOF — recursing here
+                    // would loop forever
+                    return Expr {
+                        kind: ExprKind::Lit(Lit::Int {
+                            value: 0,
+                            suffix: None,
+                        }),
+                        span: start,
+                        interpolations: vec![],
+                    };
+                }
                 self.bump();
                 return self.parse_prefix();
             }

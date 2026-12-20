@@ -7,7 +7,7 @@ use std::process::Command;
 
 use zsem::{compile, CompileOptions};
 
-const VERSION: &str = "1.0.1";
+const VERSION: &str = "1.0.2";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

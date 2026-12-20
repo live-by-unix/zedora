@@ -94,6 +94,9 @@ struct Gen<'a> {
     cont_lbl: Vec<Option<String>>,
     /// true when the current LLVM block already ended with a terminator
     term: bool,
+    /// SSA value of the most recent expression statement — functions
+    /// implicitly return it (matches the interpreter's last_ret semantics)
+    last_expr: Option<String>,
 }
 
 impl<'a> Gen<'a> {
@@ -141,6 +144,7 @@ impl<'a> Gen<'a> {
             break_lbl: Vec::new(),
             cont_lbl: Vec::new(),
             term: false,
+            last_expr: None,
         }
     }
 
@@ -181,6 +185,7 @@ impl<'a> Gen<'a> {
             self.break_lbl.clear();
             self.cont_lbl.clear();
             self.term = false;
+            self.last_expr = None;
             // clone stmt list pointer: emit from prog data (immutable borrow ok
             // since funcs hold &'a TFunc)
             let tf = self.funcs[i].tf;
@@ -192,7 +197,21 @@ impl<'a> Gen<'a> {
             }
             self.run_defers();
             if !self.term {
-                self.out.push_str("  ret { i64, i64 } zeroinitializer\n");
+                // implicit return: last expression-statement value, but only
+                // for functions with a declared non-void return type
+                let implicit = if matches!(tf.ret, Type::Void) {
+                    None
+                } else {
+                    self.last_expr.take()
+                };
+                match implicit {
+                    Some(v) => {
+                        let _ = writeln!(self.out, "  ret {} {}", ZVAL, v);
+                    }
+                    None => {
+                        self.out.push_str("  ret { i64, i64 } zeroinitializer\n");
+                    }
+                }
             }
             self.out.push_str("}\n\n");
         }
@@ -241,7 +260,13 @@ impl<'a> Gen<'a> {
                         let tname = format!("__tramp_{}", self.funcs[fi2].name);
                         let p = self.fresh();
                         let _ = writeln!(self.out, "  %v{} = ptrtoint ptr @{} to i64", p, tname);
-                        return self.zval_const(tag::FUNC, &format!("%v{}", p));
+                        let r = self.fresh();
+                        let _ = writeln!(
+                            self.out,
+                            "  %v{} = call {} @zrt_func(i64 %v{})",
+                            r, ZVAL, p
+                        );
+                        return format!("%v{}", r);
                     }
                 }
                 let g = self
@@ -371,15 +396,39 @@ impl<'a> Gen<'a> {
                 }
                 format!("%v{}", e1)
             }
-            TExprKind::Closure { func } => {
+            TExprKind::Closure { func, env } => {
                 // synthetic func index -> funcs vec position
                 let pos = self.module_func_count + func;
                 self.tramp_needed.insert(pos);
                 let tname = format!("__tramp_{}", self.funcs[pos].name);
                 let p = self.fresh();
                 let _ = writeln!(self.out, "  %v{} = ptrtoint ptr @{} to i64", p, tname);
+                // pack captured values into a ZVal array
+                let nenv = env.len() as i64;
+                let earr = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = alloca {}, i64 {}",
+                    earr,
+                    ZVAL,
+                    nenv.max(1)
+                );
+                for (i, ev) in env.iter().enumerate() {
+                    let v = self.expr(ev);
+                    let gp = self.fresh();
+                    let _ = writeln!(
+                        self.out,
+                        "  %v{} = getelementptr {}, ptr %v{}, i64 {}",
+                        gp, ZVAL, earr, i
+                    );
+                    let _ = writeln!(self.out, "  store {} {}, ptr %v{}", ZVAL, v, gp);
+                }
                 let r = self.fresh();
-                let _ = writeln!(self.out, "  %v{} = call {} @zrt_func(i64 %v{})", r, ZVAL, p);
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = call {} @zrt_func_env(i64 %v{}, ptr %v{}, i64 {})",
+                    r, ZVAL, p, earr, nenv
+                );
                 format!("%v{}", r)
             }
             TExprKind::IfExpr { cond, then, else_ } => {
@@ -703,14 +752,21 @@ impl<'a> Gen<'a> {
             return self.builtin_call(name, &vals);
         }
         // direct: Global{func:Some} or Closure
-        let direct: Option<usize> = match &func.kind {
-            TExprKind::Global { func: Some(fi), .. } => self.sig_to_fn.get(fi).copied(),
-            TExprKind::Closure { func } => Some(self.module_func_count + func),
+        // (closure literals called immediately still need their captured
+        //  environment prepended to the argument list)
+        let direct: Option<(usize, &[TExpr])> = match &func.kind {
+            TExprKind::Global { func: Some(fi), .. } => {
+                self.sig_to_fn.get(fi).copied().map(|i| (i, &[][..]))
+            }
+            TExprKind::Closure { func, env } => {
+                Some((self.module_func_count + func, env.as_slice()))
+            }
             _ => None,
         };
-        if let Some(fi) = direct {
+        if let Some((fi, env_exprs)) = direct {
             let fname = self.funcs[fi].name.clone();
-            let vals: Vec<String> = args.iter().map(|a| self.expr(a)).collect();
+            let mut vals: Vec<String> = env_exprs.iter().map(|e| self.expr(e)).collect();
+            vals.extend(args.iter().map(|a| self.expr(a)));
             let arglist = vals
                 .iter()
                 .map(|v| format!("{} {}", ZVAL, v))
@@ -728,16 +784,9 @@ impl<'a> Gen<'a> {
             }
             return format!("%v{}", r);
         }
-        // indirect through trampoline
+        // indirect call — dispatch through the runtime so closure
+        // environments are prepended to the argument vector automatically
         let fv = self.expr(func);
-        let payload = self.fresh();
-        let _ = writeln!(
-            self.out,
-            "  %v{} = extractvalue {} {}, 1",
-            payload, ZVAL, fv
-        );
-        let tp = self.fresh();
-        let _ = writeln!(self.out, "  %v{} = inttoptr i64 %v{} to ptr", tp, payload);
         // build argv
         let argc = args.len() as i64;
         let argv = self.fresh();
@@ -761,8 +810,8 @@ impl<'a> Gen<'a> {
         let r = self.fresh();
         let _ = writeln!(
             self.out,
-            "  %v{} = call {} %v{}(i64 {}, ptr %v{})",
-            r, ZVAL, tp, argc, argv
+            "  %v{} = call {} @zrt_invoke({} {}, ptr %v{}, i64 {})",
+            r, ZVAL, ZVAL, fv, argv, argc
         );
         format!("%v{}", r)
     }
@@ -1647,7 +1696,8 @@ impl<'a> Gen<'a> {
             }
             TStmtKind::Assign { target, op, value } => self.exec_assign(target, op.as_ref(), value),
             TStmtKind::Expr(e) => {
-                let _ = self.expr(e);
+                let v = self.expr(e);
+                self.last_expr = Some(v);
             }
             TStmtKind::Return(v) => {
                 let r = match v {
@@ -2201,6 +2251,8 @@ declare %zval @zrt_enum_new(i64, i64, i64)
 declare %zval @zrt_tuple_new(i64)
 declare %zval @zrt_range(i64, i64, i64)
 declare %zval @zrt_func(i64)
+declare %zval @zrt_func_env(i64, ptr, i64)
+declare %zval @zrt_invoke(%zval, ptr, i64)
 declare %zval @zrt_add(%zval, %zval)
 declare %zval @zrt_sub(%zval, %zval)
 declare %zval @zrt_mul(%zval, %zval)

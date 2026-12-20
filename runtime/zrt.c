@@ -133,9 +133,39 @@ ZVal zrt_range(int64_t start, int64_t end, int64_t inclusive) {
     return arr;
 }
 
-ZVal zrt_func(int64_t tramp_ptr) {
-    ZVal v = { ZV_FUNC, 0, tramp_ptr };
+ZVal zrt_func_env(int64_t tramp_ptr, ZVal *env, int64_t nenv) {
+    ZClosure *c = (ZClosure *)zrt_alloc(sizeof(ZClosure));
+    c->tramp = tramp_ptr;
+    c->nenv = nenv;
+    c->env = NULL;
+    if (nenv > 0 && env) {
+        c->env = (ZVal *)zrt_alloc(sizeof(ZVal) * (size_t)nenv);
+        memcpy(c->env, env, sizeof(ZVal) * (size_t)nenv);
+    }
+    ZVal v = { ZV_FUNC, 0, (int64_t)(intptr_t)c };
     return v;
+}
+
+ZVal zrt_func(int64_t tramp_ptr) {
+    return zrt_func_env(tramp_ptr, NULL, 0);
+}
+
+/* Indirect call: prepend a closure's captured environment to argv.
+ * Plain function values (nenv == 0) pass argv through unchanged. */
+ZVal zrt_invoke(ZVal fn, ZVal *argv, int64_t argc) {
+    ZClosure *c = (ZClosure *)(intptr_t)fn.payload;
+    if (c == NULL) {
+        ZVal v = { ZV_VOID, 0, 0 };
+        return v;
+    }
+    if (c->nenv <= 0) {
+        return ((ZVal (*)(int64_t, ZVal *))(intptr_t)c->tramp)(argc, argv);
+    }
+    int64_t total = c->nenv + argc;
+    ZVal *combined = (ZVal *)zrt_alloc(sizeof(ZVal) * (size_t)(total > 0 ? total : 1));
+    memcpy(combined, c->env, sizeof(ZVal) * (size_t)c->nenv);
+    if (argc > 0) memcpy(combined + c->nenv, argv, sizeof(ZVal) * (size_t)argc);
+    return ((ZVal (*)(int64_t, ZVal *))(intptr_t)c->tramp)(total, combined);
 }
 
 /* ---------- string ops ---------- */

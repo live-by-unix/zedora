@@ -81,6 +81,9 @@ enum `Name::Var(p...)` or bare `Var(p...)`, `Some(x)`/`None`,
 - `Option`: `is_some`, `is_none`, `unwrap`, `unwrap_or`; bare `None` literal.
 - `Result`: `is_ok`, `is_err`, `unwrap`, `unwrap_or`.
 - `string.repeat(n)` repeats a string.
-- Closures capture nothing (v1 limitation).
+- Closures capture enclosing locals **by value**: every local visible at the
+  closure's creation site is snapshotted into a hidden environment. Nested
+  closures capture through enclosing closures; each loop iteration captures a
+  fresh snapshot.
 - `async`/`await`, traits dispatch, generics: parsed; limited backend support.
 - No ownership/borrow checker yet — see DEVELOPMENT_STATUS.md.

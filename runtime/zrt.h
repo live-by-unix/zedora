@@ -49,7 +49,9 @@ typedef struct ZStruct{ int64_t type_id, nfields; ZVal *fields; } ZStruct;
 typedef struct ZEnum  { int64_t enum_id, variant, npayload; ZVal *payload; } ZEnum;
 typedef struct ZTuple { int64_t n; ZVal *items; } ZTuple;
 typedef struct ZRange { int64_t start, end, inclusive; } ZRange;
-/* ZFunc is just an i64 trampoline pointer stored in payload. */
+/* Closure: trampoline ptr + captured environment (ZVal array). */
+typedef struct ZClosure { int64_t tramp; int64_t nenv; ZVal *env; } ZClosure;
+/* ZFunc payload points to a ZClosure. */
 
 /* Reserved enum ids for Option/Result. */
 #define ZOPT_ID  4294967295LL
@@ -77,6 +79,8 @@ ZVal zrt_enum_new(int64_t enum_id, int64_t variant, int64_t npayload);
 ZVal zrt_tuple_new(int64_t n);
 ZVal zrt_range(int64_t start, int64_t end, int64_t inclusive);
 ZVal zrt_func(int64_t tramp_ptr);
+ZVal zrt_func_env(int64_t tramp_ptr, ZVal *env, int64_t nenv);
+ZVal zrt_invoke(ZVal fn, ZVal *argv, int64_t argc);
 
 /* ---- string ops ---- */
 ZVal zrt_str_concat(ZVal a, ZVal b);

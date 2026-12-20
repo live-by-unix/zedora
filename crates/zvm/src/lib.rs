@@ -28,7 +28,8 @@ pub enum V {
     Strukt(Rc<RefCell<StructV>>),
     En(Rc<RefCell<EnumV>>),
     Tup(Rc<RefCell<Vec<V>>>),
-    Func(usize),
+    /// function value: funcs index + captured environment (None = plain func)
+    Func(usize, Option<Rc<Vec<V>>>),
     Null,
 }
 
@@ -162,7 +163,7 @@ fn stringify(v: &V) -> String {
             }
             format!("Enum#{}.V{}({})", e.enum_id, e.variant, items.join(", "))
         }
-        V::Func(_) => "<function>".into(),
+        V::Func(..) => "<function>".into(),
     }
 }
 
@@ -650,7 +651,7 @@ impl<'p> Vm<'p> {
             TExprKind::Lit(l) => lit_to_v(l),
             TExprKind::Var { name, .. } => self.lookup(name).unwrap_or(V::Void),
             TExprKind::Global { func: Some(fi), .. } => {
-                V::Func(self.sig_to_func.get(fi).copied().unwrap_or(usize::MAX))
+                V::Func(self.sig_to_func.get(fi).copied().unwrap_or(usize::MAX), None)
             }
             TExprKind::Global { func: None, .. } => {
                 // module const — evaluate lazily each access (consts are pure)
@@ -818,7 +819,17 @@ impl<'p> Vm<'p> {
                     payload,
                 })))
             }
-            TExprKind::Closure { func } => V::Func(self.syn_base + *func),
+            TExprKind::Closure { func, env } => {
+                let vals: Vec<V> = env.iter().map(|e| self.expr(e)).collect();
+                V::Func(
+                    self.syn_base + *func,
+                    if vals.is_empty() {
+                        None
+                    } else {
+                        Some(Rc::new(vals))
+                    },
+                )
+            }
             TExprKind::IfExpr { cond, then, else_ } => {
                 let c = self.expr(cond);
                 if c.truthy() {
@@ -1079,12 +1090,25 @@ impl<'p> Vm<'p> {
 
     fn call_value(&mut self, f: &V, args: &[V], sig: usize) -> V {
         match f {
-            V::Func(idx) => {
+            V::Func(idx, env) => {
                 if *idx == usize::MAX || *idx >= self.funcs.len() {
                     panic!("call of invalid function value");
                 }
                 // funcs are &TFunc borrowed from prog — need owned clone of ref
                 let tf = self.funcs[*idx];
+                // prepend captured environment to the argument list
+                let full_args;
+                let args = match env {
+                    Some(e) if !e.is_empty() => {
+                        full_args = e
+                            .iter()
+                            .cloned()
+                            .chain(args.iter().cloned())
+                            .collect::<Vec<_>>();
+                        &full_args
+                    }
+                    _ => args,
+                };
                 match self.call_tfunc(tf, args) {
                     Flow::Ret(v) => {
                         if let Some(p) = self.propagate.take() {
@@ -1434,7 +1458,7 @@ fn type_name_of(v: &V) -> &'static str {
         V::Strukt(_) => "struct",
         V::En(_) => "enum",
         V::Tup(_) => "tuple",
-        V::Func(_) => "function",
+        V::Func(..) => "function",
         V::Null => "null",
     }
 }
@@ -1552,7 +1576,14 @@ fn val_eq_d(l: &V, r: &V, depth: u32) -> bool {
                     .zip(y.iter())
                     .all(|(p, q)| val_eq_d(p, q, depth + 1))
         }
-        (V::Func(a), V::Func(b)) => a == b,
+        (V::Func(a, ea), V::Func(b, eb)) => {
+            a == b
+                && match (ea, eb) {
+                    (None, None) => true,
+                    (Some(x), Some(y)) => Rc::ptr_eq(x, y),
+                    _ => false,
+                }
+        }
         _ => {
             format!("{:?}", l) == format!("{:?}", r)
                 || l.to_i64() == r.to_i64() && l.is_num() && r.is_num()

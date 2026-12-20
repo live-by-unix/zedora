@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.2 — Closure Captures
+
+### Language
+- **Closures capture enclosing locals by value**: `let f = |a| a + x` now works — every local visible at the closure's creation site is snapshotted into a hidden environment (leading params of the synthetic function). Works in both the interpreter and native AOT, including nested closures, closures in loops (per-iteration snapshots), aggregate captures, and immediately-invoked closure literals `(|x| x + y)(3)`
+- **`|| expr` empty-parameter closures** now parse correctly (`||` lexes as a single token)
+- **Parenthesized closure literals** `(|x| expr)` parse and can be called immediately — fixes a parser bug where the closing `)` was left unconsumed
+- **Implicit tail return**: functions with a declared return type now return the last expression-statement's value in native builds, matching interpreter semantics (`fn f(n: int) -> int { n + 1 }`)
+
+### Fixes
+- Parser: error recovery no longer overflows the stack on unexpected EOF
+- Function values (`let g = some_fn`) now go through the closure runtime path (`ZClosure`), fixing indirect calls of plain functions
+- Synthetic closure functions no longer claim a real signature index
+
 ## 1.0.1 — Language Expansion
 
 ### Language

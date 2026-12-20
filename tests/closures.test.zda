@@ -1,0 +1,57 @@
+// Coverage for closure captures (Zedora 1.0.2): enclosing locals are
+// captured by value into a hidden environment.
+func twice(n: int) -> int { return n * 2 }
+
+func main() {
+    // capture multiple locals
+    let x = 10;
+    let y = 20;
+    let add = |a: int| a + x + y;
+    assert_eq(add(1), 31);
+    assert_eq(add(5), 35);
+
+    // each loop iteration snapshots the loop variable
+    let fs = [];
+    for i in 0..3 {
+        fs.push(|k: int| k * i);
+    }
+    assert_eq(fs[0](10), 0);
+    assert_eq(fs[1](10), 10);
+    assert_eq(fs[2](10), 20);
+
+    // nested closures capture through multiple levels
+    let basev = 100;
+    let outer = |n: int| (|m: int| m + n + basev)(n);
+    assert_eq(outer(1), 102);
+
+    // capture is by value (snapshot at creation)
+    let mut c = 1;
+    let getter = || c;
+    c = 99;
+    assert_eq(getter(), 1);
+
+    // immediate call of a parenthesized closure literal
+    let z = 7;
+    assert_eq((|q: int| q + z)(3), 10);
+    assert_eq((|| z * 2)(), 14);
+
+    // aggregate captures share the underlying value
+    let s = "hi";
+    let arr = [1, 2];
+    let f2 = |k: int| s + "!" + arr[k].to_string();
+    assert_eq(f2(0), "hi!1");
+    assert_eq(f2(1), "hi!2");
+
+    // plain function values still work through the same path
+    let g = twice;
+    assert_eq(g(21), 42);
+
+    // closures stored in aggregates
+    let handlers = [|v: int| v + 1, |v: int| v * 10];
+    assert_eq(handlers[0](5), 6);
+    assert_eq(handlers[1](5), 50);
+    // implicit tail-expression return still works in typed functions
+    assert_eq(implicit(21), 22);
+}
+
+func implicit(n: int) -> int { n + 1 }

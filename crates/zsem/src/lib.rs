@@ -317,6 +317,8 @@ pub struct TFunc {
     pub sig_index: usize,
     /// number of local slots (params + declared vars) for codegen
     pub slot_count: u32,
+    /// leading params that are captured environment values (closures)
+    pub n_captures: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -499,6 +501,9 @@ pub enum TExprKind {
     },
     Closure {
         func: usize,
+        /// captured values, evaluated in the enclosing function's context;
+        /// prepended to user args when the closure is called
+        env: Vec<TExpr>,
     }, // index into program funcs (synthetic)
     IfExpr {
         cond: Box<TExpr>,
@@ -583,18 +588,25 @@ pub fn compile(opts: &CompileOptions) -> Result<TProgram, CompileError> {
             map: cx.map.clone(),
         });
     }
-    // Check synthetic (closure) functions in a fresh scope: params only,
-    // so closures may not capture enclosing locals yet.
-    let synthetics = std::mem::take(&mut cx.synthetic_funcs);
+    // Check synthetic (closure) functions. Closures capture enclosing
+    // locals by value: the creation site records the visible variables and
+    // they become hidden leading params of the synthetic function.
+    // Processed as a worklist so closures nested inside closures work.
+    let mut pending: Vec<RawFunc> = std::mem::take(&mut cx.synthetic_funcs);
     let mut syn_tfuncs = Vec::new();
-    {
-        let empty_imports = HashMap::new();
-        let empty_use = HashMap::new();
-        for sf in &synthetics {
-            if let Some(tf) = cx.check_synthetic(sf.module, &sf.func, &empty_imports, &empty_use) {
-                syn_tfuncs.push(tf);
-            }
+    let mut i = 0;
+    while i < pending.len() {
+        let sf = pending[i].clone();
+        let (imports, use_names) = cx.module_import_maps(sf.module);
+        if let Some(tf) =
+            cx.check_synthetic(sf.module, &sf.func, &sf.capture_env, &imports, &use_names)
+        {
+            syn_tfuncs.push(tf);
         }
+        // closures created while checking this body append to
+        // cx.synthetic_funcs — drain them into the worklist
+        pending.extend(std::mem::take(&mut cx.synthetic_funcs));
+        i += 1;
     }
     if cx.diags.has_errors() {
         return Err(CompileError {
@@ -638,6 +650,9 @@ struct Context<'a> {
     next_var: u32,
     /// synthetic functions (closures)
     synthetic_funcs: Vec<RawFunc>,
+    /// monotonically increasing synthetic func index (== position in
+    /// TProgram.synthetic_funcs)
+    next_synthetic: usize,
 }
 
 #[derive(Clone)]
@@ -645,6 +660,9 @@ struct RawFunc {
     module: usize,
     name: String,
     func: Func,
+    /// variables visible at the closure's creation site, captured by value:
+    /// (name, type, slot-in-enclosing-function, is_mut)
+    capture_env: Vec<(String, Type, u32, bool)>,
 }
 
 impl<'a> Context<'a> {
@@ -659,6 +677,7 @@ impl<'a> Context<'a> {
             registry: Registry::default(),
             next_var: 0,
             synthetic_funcs: Vec::new(),
+            next_synthetic: 0,
         }
     }
 
@@ -1089,13 +1108,16 @@ impl<'a> Context<'a> {
 
     // ---------- body checking ----------
 
-    fn check_module(&mut self, mi: usize) {
-        let items = self.raw[mi].ast.items.clone();
-        let mut titems = Vec::new();
-        // build import maps for this module
+    /// Rebuild the import/use maps for a module (same logic as check_module
+    /// uses for item checking). Needed again when checking synthetic
+    /// (closure) functions after all modules are processed.
+    fn module_import_maps(
+        &self,
+        mi: usize,
+    ) -> (HashMap<String, usize>, HashMap<String, (usize, String)>) {
         let mut imports = HashMap::new();
         let mut use_names = HashMap::new();
-        for item in &items {
+        for item in &self.raw[mi].ast.items {
             if let ItemKind::Import(im) = &item.kind {
                 if let Some(&target) = self.path_to_mod.get(&im.path.join(".")) {
                     let alias = im.alias.clone().or_else(|| im.path.last().cloned());
@@ -1111,6 +1133,14 @@ impl<'a> Context<'a> {
                 }
             }
         }
+        (imports, use_names)
+    }
+
+    fn check_module(&mut self, mi: usize) {
+        let items = self.raw[mi].ast.items.clone();
+        let mut titems = Vec::new();
+        // build import maps for this module
+        let (imports, use_names) = self.module_import_maps(mi);
         for item in items {
             match item.kind {
                 ItemKind::Func(f) => {
@@ -1122,6 +1152,7 @@ impl<'a> Context<'a> {
                         &imports,
                         &use_names,
                         false,
+                        &[],
                     );
                     if let Some(tf) = tf {
                         // update signature index link
@@ -1143,6 +1174,7 @@ impl<'a> Context<'a> {
                                 &imports,
                                 &use_names,
                                 false,
+                                &[],
                             ) {
                                 let full =
                                     format!("{}.{}::{}", self.raw[mi].name, ib.type_name, tf.name);
@@ -1250,12 +1282,21 @@ impl<'a> Context<'a> {
         imports: &HashMap<String, usize>,
         use_names: &HashMap<String, (usize, String)>,
         infer_ret: bool,
+        pre_params: &[(String, Type, bool)],
     ) -> Option<TFunc> {
         let fidx = self.raw[mi].file_idx;
         let sig_idx = self.find_sig(mi, f, self_ty.as_deref());
         let mut c = Checker::new(self, mi, fidx, imports, use_names);
-        // params
-        let mut params = Vec::new();
+        // params — captured environment values come first (closures only)
+        let mut params: Vec<TParam> = pre_params
+            .iter()
+            .map(|(name, ty, is_mut)| TParam {
+                name: name.clone(),
+                ty: ty.clone(),
+                is_mut: *is_mut,
+                span: f.body.span,
+            })
+            .collect();
         for (i, p) in f.params.iter().enumerate() {
             let ty = if p.name == "self" {
                 sig_idx
@@ -1308,6 +1349,7 @@ impl<'a> Context<'a> {
             is_method: f.is_method || self_ty.is_some(),
             sig_index: sig_idx.unwrap_or(0),
             slot_count,
+            n_captures: pre_params.len() as u32,
         })
     }
 
@@ -1315,10 +1357,19 @@ impl<'a> Context<'a> {
         &mut self,
         mi: usize,
         f: &Func,
+        captures: &[(String, Type, u32, bool)],
         imports: &HashMap<String, usize>,
         use_names: &HashMap<String, (usize, String)>,
     ) -> Option<TFunc> {
-        let mut tf = self.check_func(mi, f, None, None, imports, use_names, f.ret.is_none())?;
+        let pre: Vec<(String, Type, bool)> = captures
+            .iter()
+            .map(|(n, t, _, m)| (n.clone(), t.clone(), *m))
+            .collect();
+        let mut tf =
+            self.check_func(mi, f, None, None, imports, use_names, f.ret.is_none(), &pre)?;
+        // synthetic funcs are only reachable through closure values —
+        // they must not claim a real signature index
+        tf.sig_index = usize::MAX;
         if f.ret.is_none() {
             // infer return type from top-level return statements
             let mut ret = Type::Void;
@@ -2350,18 +2401,46 @@ impl<'a, 'b> Checker<'a, 'b> {
                         span: p.span,
                     });
                 }
-                // Body is checked later in a fresh scope (no captures in v1).
+                // Capture every local visible at the creation site by
+                // value. Inner scopes shadow outer ones; the sorted-by-slot
+                // order is shared by the env exprs below and the hidden
+                // leading params of the synthetic function.
+                let mut caps: Vec<(String, Type, u32, bool)> = Vec::new();
+                {
+                    let mut seen = std::collections::HashSet::new();
+                    for sc in self.scopes.iter().rev() {
+                        for (name, (ty, slot, is_mut)) in &sc.vars {
+                            if seen.insert(name.clone()) {
+                                caps.push((name.clone(), ty.clone(), *slot, *is_mut));
+                            }
+                        }
+                    }
+                    caps.sort_by_key(|c| c.2);
+                }
+                let env: Vec<TExpr> = caps
+                    .iter()
+                    .map(|(name, ty, slot, _)| TExpr {
+                        kind: TExprKind::Var {
+                            name: name.clone(),
+                            slot: *slot,
+                        },
+                        ty: ty.clone(),
+                        span,
+                    })
+                    .collect();
                 let fret = ret
                     .as_ref()
                     .map(|t| self.resolve_type(t))
                     .unwrap_or(Type::Dyn);
-                let idx = self.cx.synthetic_funcs.len();
+                let idx = self.cx.next_synthetic;
+                self.cx.next_synthetic += 1;
                 let fname = format!("__closure_{}", idx);
                 self.cx.synthetic_funcs.push(RawFunc {
                     module: self.module,
-                    name: fname,
+                    name: fname.clone(),
+                    capture_env: caps,
                     func: Func {
-                        name: format!("__closure_{}", idx),
+                        name: fname,
                         type_params: vec![],
                         params: params.clone(),
                         ret: ret.clone(),
@@ -2380,7 +2459,7 @@ impl<'a, 'b> Checker<'a, 'b> {
                     },
                 });
                 te!(
-                    TExprKind::Closure { func: idx },
+                    TExprKind::Closure { func: idx, env },
                     Type::Fn(
                         cparams.iter().map(|p| p.ty.clone()).collect(),
                         Box::new(fret)
@@ -2540,7 +2619,10 @@ impl<'a, 'b> Checker<'a, 'b> {
             ExprKind::Lambda { body } => {
                 let b = self.expr(body);
                 te!(
-                    TExprKind::Closure { func: usize::MAX },
+                    TExprKind::Closure {
+                        func: usize::MAX,
+                        env: vec![]
+                    },
                     Type::Fn(vec![], Box::new(b.ty.clone()))
                 )
             }

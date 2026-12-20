@@ -1304,15 +1304,12 @@ impl<'a> Context<'a> {
             .collect();
         for (i, p) in f.params.iter().enumerate() {
             let ty = if p.name == "self" {
+                // the registered signature already records whether self is a
+                // struct or enum — struct/enum id spaces are separate, so
+                // re-deriving from the bare id is ambiguous
                 sig_idx
-                    .and_then(|si| c.cx.registry.funcs[si].self_type)
-                    .map(|id| {
-                        if c.cx.registry.enums.get(id as usize).is_some() {
-                            Type::Enum(id)
-                        } else {
-                            Type::Struct(id)
-                        }
-                    })
+                    .and_then(|si| c.cx.registry.funcs[si].params.get(i))
+                    .map(|(_, t)| t.clone())
                     .unwrap_or(Type::Dyn)
             } else {
                 p.ty.as_ref()

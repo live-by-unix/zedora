@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.4 — Correctness Fixes
+
+### Fixes
+- **`self` type resolution**: struct `impl` methods no longer resolve `self` to an enum when both exist — struct/enum id spaces are separate and the bare-id check was ambiguous (broke any program combining struct methods + enums)
+- **`?` operator codegen**: `let x = f()?` produced invalid LLVM IR (`ptr 257`, `%v%v261`) — native builds using `?` failed to compile
+- **`try_expr` missing terminator**: the success path had no branch to the join label — invalid IR for any `?` use
+- **String `contains`**: now dispatches on the runtime value tag — works on strings *and* arrays (was array-only, always false on strings)
+- **`starts_with`/`ends_with`**: were both aliases for `contains` — now real prefix/suffix checks via `zrt_starts_with`/`zrt_ends_with`
+
 ## 1.0.3 — Block Closures & Persistent Captures
 
 ### Language

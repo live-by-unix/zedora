@@ -1112,7 +1112,7 @@ impl<'a> Gen<'a> {
                     let r = self.fresh();
                     let _ = writeln!(
                         self.out,
-                        "  %v{} = call {} @zrt_arr_contains({} {}, {} {})",
+                        "  %v{} = call {} @zrt_contains({} {}, {} {})",
                         r, ZVAL, ZVAL, recv, ZVAL, v
                     );
                     format!("%v{}", r)
@@ -1170,15 +1170,17 @@ impl<'a> Gen<'a> {
             "to_lower" => self.str_map(recv, "zrt_str_lower"),
             "trim" => self.str_map(recv, "zrt_str_trim"),
             "starts_with" | "ends_with" => {
-                // substring check approximation via contains on prefix/suffix —
-                // use zrt_str_contains for contains-style; for starts/ends use
-                // dedicated logic: compare via zrt_str_cmp? keep simple: contains.
                 if let Some(v) = arg1 {
+                    let f = if m == "starts_with" {
+                        "zrt_starts_with"
+                    } else {
+                        "zrt_ends_with"
+                    };
                     let r = self.fresh();
                     let _ = writeln!(
                         self.out,
-                        "  %v{} = call {} @zrt_str_contains({} {}, {} {})",
-                        r, ZVAL, ZVAL, recv, ZVAL, v
+                        "  %v{} = call {} @{}({} {}, {} {})",
+                        r, ZVAL, f, ZVAL, recv, ZVAL, v
                     );
                     format!("%v{}", r)
                 } else {
@@ -1357,30 +1359,30 @@ impl<'a> Gen<'a> {
         let v = self.expr(inner);
         let vp = self.fresh();
         let _ = writeln!(self.out, "  %v{} = alloca {}", vp, ZVAL);
-        let _ = writeln!(self.out, "  store {} {}, ptr {}", ZVAL, v, vp);
+        let _ = writeln!(self.out, "  store {} {}, ptr %v{}", ZVAL, v, vp);
         let (eid, evar) = self.load_enum_ids(&format!("%v{}", vp));
         // is_err = (id==RES_SENT && var==1) ; is_none = (id==OPT_SENT && var==1)
         let c_res = self.fresh();
         let _ = writeln!(
             self.out,
-            "  %v{} = icmp eq i64 %v{}, {}",
+            "  %v{} = icmp eq i64 {}, {}",
             c_res, eid, RES_SENT_I64
         );
         let c_opt = self.fresh();
         let _ = writeln!(
             self.out,
-            "  %v{} = icmp eq i64 %v{}, {}",
+            "  %v{} = icmp eq i64 {}, {}",
             c_opt, eid, OPT_SENT_I64
         );
         let v1 = self.fresh();
-        let _ = writeln!(self.out, "  %v{} = icmp eq i64 %v{}, 1", v1, evar);
+        let _ = writeln!(self.out, "  %v{} = icmp eq i64 {}, 1", v1, evar);
         let a1 = self.fresh();
         let a2 = self.fresh();
         let prop = self.fresh();
         let _ = writeln!(self.out, "  %v{} = and i1 %v{}, %v{}", a1, c_res, v1);
         let _ = writeln!(self.out, "  %v{} = and i1 %v{}, %v{}", a2, c_opt, v1);
         let _ = writeln!(self.out, "  %v{} = or i1 %v{}, %v{}", prop, a1, a2);
-        let (lprop, lok, ljoin) = (self.label(), self.label(), self.label());
+        let (lprop, lok) = (self.label(), self.label());
         let _ = writeln!(
             self.out,
             "  br i1 %v{}, label %{}, label %{}",
@@ -1398,7 +1400,6 @@ impl<'a> Gen<'a> {
         let res = self.fresh();
         let _ = writeln!(self.out, "  %v{} = alloca {}", res, ZVAL);
         let _ = writeln!(self.out, "  store {} %v{}, ptr %v{}", ZVAL, out, res);
-        let _ = writeln!(self.out, "{}:", ljoin);
         let fin = self.fresh();
         let _ = writeln!(self.out, "  %v{} = load {}, ptr %v{}", fin, ZVAL, res);
         format!("%v{}", fin)
@@ -2302,7 +2303,9 @@ declare i64 @zrt_len(%zval)
 declare %zval @zrt_index(%zval, %zval)
 declare void @zrt_index_set(%zval, %zval, %zval)
 declare %zval @zrt_arr_pop(%zval)
-declare %zval @zrt_arr_contains(%zval, %zval)
+declare %zval @zrt_contains(%zval, %zval)
+declare %zval @zrt_starts_with(%zval, %zval)
+declare %zval @zrt_ends_with(%zval, %zval)
 declare %zval @zrt_str_chars(%zval)
 declare %zval @zrt_str_contains(%zval, %zval)
 declare %zval @zrt_str_upper(%zval)

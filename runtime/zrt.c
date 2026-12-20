@@ -891,6 +891,35 @@ ZVal zrt_str_chars(ZVal s) {
     return arr;
 }
 
+/* Tag-dispatching contains: substring for strings, element for arrays. */
+ZVal zrt_contains(ZVal a, ZVal b) {
+    if (a.tag == ZV_STR && b.tag == ZV_STR) return zrt_str_contains(a, b);
+    if (a.tag == ZV_ARRAY) return zrt_arr_contains(a, b);
+    ZVal r = { ZV_BOOL, 0, 0 };
+    return r;
+}
+
+ZVal zrt_starts_with(ZVal s, ZVal p) {
+    ZVal r = { ZV_BOOL, 0, 0 };
+    if (s.tag != ZV_STR || p.tag != ZV_STR) return r;
+    ZStr *x = (ZStr *)(intptr_t)s.payload;
+    ZStr *y = (ZStr *)(intptr_t)p.payload;
+    if (y->len > x->len) return r;
+    r.payload = (y->len == 0 || memcmp(x->data, y->data, (size_t)y->len) == 0) ? 1 : 0;
+    return r;
+}
+
+ZVal zrt_ends_with(ZVal s, ZVal p) {
+    ZVal r = { ZV_BOOL, 0, 0 };
+    if (s.tag != ZV_STR || p.tag != ZV_STR) return r;
+    ZStr *x = (ZStr *)(intptr_t)s.payload;
+    ZStr *y = (ZStr *)(intptr_t)p.payload;
+    if (y->len > x->len) return r;
+    r.payload = (y->len == 0 ||
+                 memcmp(x->data + x->len - y->len, y->data, (size_t)y->len) == 0) ? 1 : 0;
+    return r;
+}
+
 ZVal zrt_str_contains(ZVal s, ZVal sub) {
     ZVal r = { ZV_BOOL, 0, 0 };
     if (s.tag != ZV_STR || sub.tag != ZV_STR) return r;

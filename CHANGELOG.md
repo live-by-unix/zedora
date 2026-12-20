@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.5 — Real Casts & IR Fixes
+
+### Language
+- **`as` casts now convert**: `f as int`, `65 as char`, `'A' as int`, `1 as bool`, `42 as string`, `"42" as int`, `300 as u8` — previously a no-op in both backends (`1.9 as int` returned `1.9`). New `zrt_cast` runtime function covers bool/char/int-family/float/double/string with C-style truncation, sign/zero extension, and width masking; zvm converts values directly
+
+### Fixes
+- **`??` codegen**: the null-coalescing operator emitted its result `alloca` *after* a conditional branch terminator — invalid LLVM IR for any native build using `??`. Allocas now emit before the branch
+- **Regression suite**: new `tests/regressions.test.zda` covering struct+enum coexistence, `?`, string/array `contains`, `starts_with`/`ends_with`, for-`continue`, block expressions, casts, `??`, `typeof`, `sizeof`
+
 ## 1.0.4 — Correctness Fixes
 
 ### Fixes

@@ -48,7 +48,9 @@ bitwise/logical (`&&` `||` short-circuit), `??` null-coalescing,
 `new T(args)`, array literals `[a, b]`, tuple `(a, b)`, struct literals
 `Name { f: e }`, enum literals `Name::Var(args)` or `Var(args)`,
 closures `|x: T| expr` and `(|x| block)`, `if` expressions, `match`
-expressions, parenthesized expressions.
+expressions, slicing `s[a..b]` / `s[a..]` / `s[..b]` / `s[..]` /
+`s[a..=b]` (strings, arrays, tuples; negative bounds count from the end),
+parenthesized expressions.
 
 ## Types
 
@@ -70,6 +72,15 @@ enum `Name::Var(p...)` or bare `Var(p...)`, `Some(x)`/`None`,
 - Integers are i64; `i128`/`u128` accepted syntactically.
 - `&&`/`||` short-circuit and yield `bool`.
 - `match` requires exhaustive-looking arms but does not enforce exhaustiveness.
+- `==`/`!=` on arrays, structs, enums, tuples compare **structurally**
+  (depth-capped; cycles degrade to identity).
+- `"str" * n` and `n * "str"` repeat a string; `array + array` concatenates.
+- `.to_string()`/`.str()`/`.stringify()` work on every type.
+- char methods: `to_upper`, `to_lower`, `is_digit`, `is_alpha`,
+  `is_alnum`, `is_whitespace`, `is_upper`, `is_lower`.
+- `Option`: `is_some`, `is_none`, `unwrap`, `unwrap_or`; bare `None` literal.
+- `Result`: `is_ok`, `is_err`, `unwrap`, `unwrap_or`.
+- `string.repeat(n)` repeats a string.
 - Closures capture nothing (v1 limitation).
 - `async`/`await`, traits dispatch, generics: parsed; limited backend support.
 - No ownership/borrow checker yet — see DEVELOPMENT_STATUS.md.

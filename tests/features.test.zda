@@ -1,0 +1,57 @@
+// Coverage for Zedora 1.0.1 language features: slicing, char methods,
+// string repetition, deep equality, Option/Result helpers.
+func parse(s: string) -> Result<int, string> {
+    if (s == "42") { return Ok(42) }
+    return Err("not a number")
+}
+func main() {
+    // string & array slicing
+    let s = "hello world"
+    assert_eq(s[0..5], "hello")
+    assert_eq(s[6..], "world")
+    assert_eq(s[..5], "hello")
+    assert_eq(s[..], "hello world")
+    assert_eq(s[0..=4], "hello")
+    assert_eq(s[-5..], "world")
+    let a = [1, 2, 3, 4, 5]
+    assert_eq(a[1..3], [2, 3])
+    assert_eq(a[..2], [1, 2])
+    assert_eq(a[2..] + a[..1], [3, 4, 5, 1])
+    // char methods
+    assert_eq('a'.to_upper(), 'A')
+    assert_eq('Z'.to_lower(), 'z')
+    assert('5'.is_digit())
+    assert('x'.is_alpha())
+    assert(!'5'.is_alpha())
+    assert(' '.is_whitespace())
+    assert('A'.is_upper())
+    assert('b'.is_lower())
+    assert('7'.is_alnum())
+    assert_eq('q'.to_string(), "q")
+    // string ops
+    assert_eq("ab" * 3, "ababab")
+    assert_eq(2 * "xy", "xyxy")
+    assert_eq("ab" * 0, "")
+    assert_eq("ab".repeat(3), "ababab")
+    assert_eq((42).to_string(), "42")
+    assert_eq([1, 2].to_string(), "[1, 2]")
+    assert_eq("x" + "y", "xy")
+    // deep equality
+    assert([1, 2] == [1, 2])
+    assert([1, 2] != [1, 3])
+    // Option helpers
+    let o = Some(10)
+    let n = None
+    assert(o.is_some())
+    assert(!o.is_none())
+    assert(n.is_none())
+    assert_eq(o.unwrap(), 10)
+    assert_eq(n.unwrap_or(99), 99)
+    // Result helpers
+    let r = parse("42")
+    assert(r.is_ok())
+    assert_eq(r.unwrap(), 42)
+    let e = parse("x")
+    assert(e.is_err())
+    assert_eq(e.unwrap_or(0), 0)
+}

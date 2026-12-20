@@ -6,6 +6,8 @@
 #include <string.h>
 #include <math.h>
 
+static int64_t to_i64(ZVal v);
+
 static void oom(void) {
     fprintf(stderr, "zrt: out of memory\n");
     exit(1);
@@ -202,6 +204,161 @@ void zrt_arr_push(ZVal *a, ZVal v) {
     arr->data[arr->len++] = v;
 }
 
+/* ---------- slicing ---------- */
+
+/* Normalize a slice bound: ZV_NULL/ZV_VOID → dflt, negatives count from
+ * the end, result clamped to [0, len]. */
+static int64_t zrt_bound(ZVal b, int64_t len, int64_t dflt) {
+    if (b.tag == ZV_NULL || b.tag == ZV_VOID) return dflt;
+    int64_t i = to_i64(b);
+    if (i < 0) i += len;
+    if (i < 0) i = 0;
+    if (i > len) i = len;
+    return i;
+}
+
+static void zrt_slice_span(int64_t len, ZVal lo, ZVal hi, int64_t hi_incl,
+                           int64_t *a, int64_t *b) {
+    int64_t x = zrt_bound(lo, len, 0);
+    int64_t y = zrt_bound(hi, len, len);
+    if (hi_incl && hi.tag != ZV_NULL && hi.tag != ZV_VOID && y < len) y += 1;
+    if (y < x) y = x;
+    *a = x;
+    *b = y;
+}
+
+ZVal zrt_slice(ZVal v, ZVal lo, ZVal hi, int64_t hi_incl) {
+    int64_t a, b;
+    switch (v.tag) {
+        case ZV_STR: {
+            ZStr *s = (ZStr *)(intptr_t)v.payload;
+            zrt_slice_span(s->len, lo, hi, hi_incl, &a, &b);
+            ZVal r = zrt_str_new_len(NULL, b - a);
+            ZStr *z = (ZStr *)(intptr_t)r.payload;
+            memcpy(z->data, s->data + a, (size_t)(b - a));
+            return r;
+        }
+        case ZV_ARRAY: {
+            ZArr *arr = (ZArr *)(intptr_t)v.payload;
+            zrt_slice_span(arr->len, lo, hi, hi_incl, &a, &b);
+            ZVal r = zrt_array_with_cap(b - a);
+            ZArr *o = (ZArr *)(intptr_t)r.payload;
+            memcpy(o->data, arr->data + a, (size_t)(b - a) * sizeof(ZVal));
+            o->len = b - a;
+            return r;
+        }
+        case ZV_TUPLE: {
+            ZTuple *t = (ZTuple *)(intptr_t)v.payload;
+            zrt_slice_span(t->n, lo, hi, hi_incl, &a, &b);
+            ZVal r = zrt_tuple_new(b - a);
+            ZTuple *o = (ZTuple *)(intptr_t)r.payload;
+            memcpy(o->items, t->items + a, (size_t)(b - a) * sizeof(ZVal));
+            return r;
+        }
+        default:
+            fprintf(stderr, "panic: cannot slice this value\n");
+            exit(134);
+    }
+}
+
+/* ---------- string repetition ---------- */
+
+ZVal zrt_str_repeat(ZVal s, int64_t n) {
+    if (s.tag != ZV_STR) s = zrt_str_from_val(s);
+    ZStr *x = (ZStr *)(intptr_t)s.payload;
+    if (n <= 0 || x->len == 0) return zrt_str_new_len("", 0);
+    if (n > INT64_MAX / x->len) {
+        fprintf(stderr, "panic: string repeat count too large\n");
+        exit(134);
+    }
+    int64_t total = x->len * n;
+    ZVal r = zrt_str_new_len(NULL, total);
+    ZStr *z = (ZStr *)(intptr_t)r.payload;
+    memcpy(z->data, x->data, (size_t)x->len);
+    for (int64_t done = x->len; done < total; done += x->len) {
+        int64_t chunk = total - done < x->len ? total - done : x->len;
+        memcpy(z->data + done, z->data, (size_t)chunk);
+    }
+    return r;
+}
+
+/* ---------- Option / Result helpers ---------- */
+
+/* e is an enum ZVal; returns bool zval: e.enum_id == eid && e.variant == var */
+ZVal zrt_is_variant(ZVal e, int64_t eid, int64_t var) {
+    int ok = 0;
+    if (e.tag == ZV_ENUM) {
+        ZEnum *en = (ZEnum *)(intptr_t)e.payload;
+        ok = (en->enum_id == eid && en->variant == var);
+    }
+    ZVal v = { ZV_BOOL, 0, ok };
+    return v;
+}
+
+/* unwrap: variant-0 payload of Option/Result; panics on None/Err. */
+ZVal zrt_unwrap(ZVal e) {
+    if (e.tag != ZV_ENUM) {
+        fprintf(stderr, "panic: unwrap called on non-enum value\n");
+        exit(134);
+    }
+    ZEnum *en = (ZEnum *)(intptr_t)e.payload;
+    if (en->variant != 0 || en->npayload < 1) {
+        fprintf(stderr, "panic: called unwrap on none/err value\n");
+        exit(134);
+    }
+    return en->payload[0];
+}
+
+/* unwrap_or: variant-0 payload, else the default argument. */
+ZVal zrt_unwrap_or(ZVal e, ZVal dflt) {
+    if (e.tag == ZV_ENUM) {
+        ZEnum *en = (ZEnum *)(intptr_t)e.payload;
+        if (en->variant == 0 && en->npayload >= 1) return en->payload[0];
+    }
+    return dflt;
+}
+
+/* ---------- char methods ---------- */
+
+static int zrt_cp_is(uint32_t cp, int kind) {
+    int lower = (cp >= 'a' && cp <= 'z') || ((cp >= 0xE0 && cp <= 0xFE) && cp != 0xF7);
+    int upper = (cp >= 'A' && cp <= 'Z') || ((cp >= 0xC0 && cp <= 0xDE) && cp != 0xD7);
+    int alpha = lower || upper
+        || (cp >= 0xAA && cp <= 0xB4) || (cp >= 0xB5 && cp <= 0xB6)
+        || (cp >= 0xBA && cp <= 0xBF) || (cp >= 0xC0 && cp <= 0xD6)
+        || (cp >= 0xD8 && cp <= 0xF6) || (cp >= 0xF8 && cp <= 0xFF)
+        || cp >= 0x100;
+    int digit = (cp >= '0' && cp <= '9') || (cp >= 0x660 && cp <= 0x669)
+        || (cp >= 0x6F0 && cp <= 0x6F9);
+    switch (kind) {
+        case 0: return digit;
+        case 1: return alpha;
+        case 2: return alpha || digit;
+        case 3: return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r'
+            || cp == 0x0B || cp == 0x0C;
+        case 4: return upper;
+        default: return lower;
+    }
+}
+
+ZVal zrt_char_upper(ZVal c) {
+    int64_t cp = c.payload;
+    if (cp >= 'a' && cp <= 'z') cp -= 32;
+    else if (cp >= 0xE0 && cp <= 0xFE && cp != 0xF7) cp -= 32;
+    return zrt_char(cp);
+}
+
+ZVal zrt_char_lower(ZVal c) {
+    int64_t cp = c.payload;
+    if (cp >= 'A' && cp <= 'Z') cp += 32;
+    else if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) cp += 32;
+    return zrt_char(cp);
+}
+
+ZVal zrt_char_is(ZVal c, int64_t kind) {
+    return zrt_bool(zrt_cp_is((uint32_t)c.payload, (int)kind));
+}
+
 ZVal zrt_index(ZVal c, ZVal i) {
     int64_t idx = i.payload;
     switch (c.tag) {
@@ -289,8 +446,20 @@ static int both_f32(ZVal a, ZVal b) {
     return a.tag == ZV_FLOAT && b.tag == ZV_FLOAT;
 }
 
+static ZVal zrt_arr_concat(ZVal a, ZVal b) {
+    ZArr *x = (ZArr *)(intptr_t)a.payload;
+    ZArr *y = (ZArr *)(intptr_t)b.payload;
+    ZVal r = zrt_array_with_cap(x->len + y->len);
+    ZArr *o = (ZArr *)(intptr_t)r.payload;
+    memcpy(o->data, x->data, (size_t)x->len * sizeof(ZVal));
+    memcpy(o->data + x->len, y->data, (size_t)y->len * sizeof(ZVal));
+    o->len = x->len + y->len;
+    return r;
+}
+
 ZVal zrt_add(ZVal a, ZVal b) {
     if (a.tag == ZV_STR || b.tag == ZV_STR) return zrt_str_concat(a, b);
+    if (a.tag == ZV_ARRAY && b.tag == ZV_ARRAY) return zrt_arr_concat(a, b);
     if (result_is_float(a, b)) {
         return float_result(to_f64(a) + to_f64(b), both_f32(a, b) && a.tag != ZV_DOUBLE && b.tag != ZV_DOUBLE);
     }
@@ -306,6 +475,11 @@ ZVal zrt_sub(ZVal a, ZVal b) {
 
 ZVal zrt_mul(ZVal a, ZVal b) {
     if (result_is_float(a, b)) return float_result(to_f64(a) * to_f64(b), both_f32(a, b));
+    if (a.tag == ZV_STR || b.tag == ZV_STR) {
+        ZVal s = a.tag == ZV_STR ? a : b;
+        ZVal n = a.tag == ZV_STR ? b : a;
+        return zrt_str_repeat(s, to_i64(n));
+    }
     ZVal v = { ZV_INT, 0, (int64_t)((uint64_t)to_i64(a) * (uint64_t)to_i64(b)) };
     return v;
 }
@@ -353,16 +527,60 @@ static int cmp_vals(ZVal a, ZVal b) {
     return (x > y) - (x < y);
 }
 
+/* Structural equality with a depth cap so cyclic aggregates degrade to
+ * reference equality instead of recursing forever. */
+static int zval_deep_eq(ZVal a, ZVal b, int depth) {
+    if (a.tag != b.tag) return 0;
+    if (depth > 32) return a.payload == b.payload;
+    switch (a.tag) {
+        case ZV_STR: return zrt_str_eq(a, b);
+        case ZV_FLOAT: case ZV_DOUBLE: {
+            double x = to_f64(a), y = to_f64(b);
+            return x == y;
+        }
+        case ZV_ARRAY: {
+            if (a.payload == b.payload) return 1;
+            ZArr *x = (ZArr *)(intptr_t)a.payload;
+            ZArr *y = (ZArr *)(intptr_t)b.payload;
+            if (x->len != y->len) return 0;
+            for (int64_t i = 0; i < x->len; i++)
+                if (!zval_deep_eq(x->data[i], y->data[i], depth + 1)) return 0;
+            return 1;
+        }
+        case ZV_STRUCT: {
+            if (a.payload == b.payload) return 1;
+            ZStruct *x = (ZStruct *)(intptr_t)a.payload;
+            ZStruct *y = (ZStruct *)(intptr_t)b.payload;
+            if (x->type_id != y->type_id || x->nfields != y->nfields) return 0;
+            for (int64_t i = 0; i < x->nfields; i++)
+                if (!zval_deep_eq(x->fields[i], y->fields[i], depth + 1)) return 0;
+            return 1;
+        }
+        case ZV_ENUM: {
+            if (a.payload == b.payload) return 1;
+            ZEnum *x = (ZEnum *)(intptr_t)a.payload;
+            ZEnum *y = (ZEnum *)(intptr_t)b.payload;
+            if (x->enum_id != y->enum_id || x->variant != y->variant ||
+                x->npayload != y->npayload) return 0;
+            for (int64_t i = 0; i < x->npayload; i++)
+                if (!zval_deep_eq(x->payload[i], y->payload[i], depth + 1)) return 0;
+            return 1;
+        }
+        case ZV_TUPLE: {
+            if (a.payload == b.payload) return 1;
+            ZTuple *x = (ZTuple *)(intptr_t)a.payload;
+            ZTuple *y = (ZTuple *)(intptr_t)b.payload;
+            if (x->n != y->n) return 0;
+            for (int64_t i = 0; i < x->n; i++)
+                if (!zval_deep_eq(x->items[i], y->items[i], depth + 1)) return 0;
+            return 1;
+        }
+        default: return a.payload == b.payload;
+    }
+}
+
 ZVal zrt_eq(ZVal a, ZVal b) {
-    int eq;
-    if (a.tag == ZV_STR && b.tag == ZV_STR) eq = zrt_str_eq(a, b);
-    else if (a.tag != b.tag) eq = 0;
-    else if (is_float_tag(a.tag)) {
-        double x = to_f64(a), y = to_f64(b); eq = (x == y);
-    } else if (a.tag == ZV_ARRAY || a.tag == ZV_STRUCT || a.tag == ZV_ENUM ||
-               a.tag == ZV_TUPLE || a.tag == ZV_FUNC) {
-        eq = (a.payload == b.payload); /* reference equality for aggregates */
-    } else eq = (a.payload == b.payload);
+    int eq = zval_deep_eq(a, b, 0);
     ZVal v = { ZV_BOOL, 0, eq };
     return v;
 }

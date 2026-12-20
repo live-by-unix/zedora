@@ -481,6 +481,12 @@ pub enum TExprKind {
         recv: Box<TExpr>,
         index: Box<TExpr>,
     },
+    Slice {
+        recv: Box<TExpr>,
+        start: Option<Box<TExpr>>,
+        end: Option<Box<TExpr>>,
+        end_inclusive: bool,
+    },
     ArrayLit(Vec<TExpr>),
     StructLit {
         id: u32,
@@ -1989,7 +1995,17 @@ impl<'a, 'b> Checker<'a, 'b> {
                             te!(g, ty)
                         }
                         None => {
-                            if let Some(k) = builtin_name(name) {
+                            if name == "None" {
+                                // bare `None` literal — Option<?>::None
+                                te!(
+                                    TExprKind::EnumLit {
+                                        id: u32::MAX,
+                                        variant: 1,
+                                        args: vec![],
+                                    },
+                                    Type::Option(Box::new(Type::Dyn))
+                                )
+                            } else if let Some(k) = builtin_name(name) {
                                 te!(TExprKind::Builtin(k), Type::Dyn)
                             } else {
                                 self.err(span, "Z0410", format!("undefined identifier '{}'", name));
@@ -2169,6 +2185,45 @@ impl<'a, 'b> Checker<'a, 'b> {
                     },
                     ty
                 )
+            }
+            ExprKind::Slice {
+                recv,
+                start,
+                end,
+                end_inclusive,
+            } => {
+                let r = self.expr(recv);
+                let st = start.as_ref().map(|e| self.expr(e));
+                let en = end.as_ref().map(|e| self.expr(e));
+                for b in st.iter().chain(en.iter()) {
+                    self.expect_int_like(&b.ty, b.span, "slice bound");
+                }
+                let ty = match &r.ty {
+                    Type::Str => Type::Str,
+                    Type::Array(t) => Type::Array(t.clone()),
+                    Type::Tuple(ts) => Type::Tuple(ts.clone()),
+                    _ => {
+                        self.err(
+                            span,
+                            "Z0418",
+                            format!("cannot slice {}", r.ty.display(&self.cx.registry)),
+                        );
+                        Type::Dyn
+                    }
+                };
+                te!(
+                    TExprKind::Slice {
+                        recv: Box::new(r),
+                        start: st.map(Box::new),
+                        end: en.map(Box::new),
+                        end_inclusive: *end_inclusive,
+                    },
+                    ty
+                )
+            }
+            ExprKind::RangeTail { .. } => {
+                self.err(span, "Z0426", "open-ended range is only valid inside `[]`");
+                te!(TExprKind::Lit(TLit::Null), Type::Dyn)
             }
             ExprKind::ArrayLit(elems) => {
                 let mut tes = Vec::new();
@@ -2895,10 +2950,17 @@ impl<'a, 'b> Checker<'a, 'b> {
                     let mut all = Vec::with_capacity(tes.len() + 1);
                     all.push(r);
                     all.extend(tes);
+                    // char methods get a distinct prefix so backends can emit
+                    // char-specific runtime calls.
+                    let bp = if matches!(all[0].ty, Type::Char) {
+                        "bc"
+                    } else {
+                        "bm"
+                    };
                     return TExpr {
                         kind: TExprKind::Call {
                             func: Box::new(TExpr {
-                                kind: TExprKind::Builtin(format!("bm.{}", method)),
+                                kind: TExprKind::Builtin(format!("{}.{}", bp, method)),
                                 ty: Type::Fn(vec![], Box::new(Type::Void)),
                                 span,
                             }),
@@ -3032,7 +3094,11 @@ impl<'a, 'b> Checker<'a, 'b> {
         match op {
             Add | Sub | Mul | Div | Mod => {
                 let ok = (l.is_numeric() && r.is_numeric())
-                    || (op == Add && matches!(l, Type::Str) && matches!(r, Type::Str));
+                    || (op == Add && matches!(l, Type::Str) && matches!(r, Type::Str))
+                    || (op == Add && matches!(l, Type::Array(_)) && matches!(r, Type::Array(_)))
+                    || (op == Mul
+                        && ((matches!(l, Type::Str) && r.is_integer())
+                            || (matches!(r, Type::Str) && l.is_integer())));
                 if !ok
                     && !matches!(l, Type::Dyn | Type::Param(_) | Type::Var(_))
                     && !matches!(r, Type::Dyn | Type::Param(_) | Type::Var(_))
@@ -3100,11 +3166,21 @@ impl<'a, 'b> Checker<'a, 'b> {
             Add => {
                 if matches!(l, Type::Str) || matches!(r, Type::Str) {
                     Type::Str
+                } else if let (Type::Array(a), Type::Array(b)) = (l, r) {
+                    self.unify(a, b, _span, "array element types must match for +");
+                    Type::Array(a.clone())
                 } else {
                     numeric_promote(l, r)
                 }
             }
-            Sub | Mul | Div | Mod | BitAnd | BitOr | BitXor | Shl | Shr => numeric_promote(l, r),
+            Mul => {
+                if matches!(l, Type::Str) || matches!(r, Type::Str) {
+                    Type::Str
+                } else {
+                    numeric_promote(l, r)
+                }
+            }
+            Sub | Div | Mod | BitAnd | BitOr | BitXor | Shl | Shr => numeric_promote(l, r),
             Assign | AddAssign | SubAssign | MulAssign | DivAssign | ModAssign | NullCoalesce => {
                 l.clone()
             }
@@ -3272,6 +3348,7 @@ fn builtin_method_ret(ty: &Type, m: &str, nargs: usize) -> Option<Type> {
         (Type::Str, "to_upper") | (Type::Str, "to_lower") | (Type::Str, "trim") if nargs == 0 => {
             Some(string)
         }
+        (Type::Str, "repeat") if nargs == 1 => Some(string),
         (Type::Array(_), "len") | (Type::Array(_), "length") if nargs == 0 => Some(int),
         (Type::Array(_), "is_empty") if nargs == 0 => Some(boolean),
         (Type::Array(t), "push") if nargs == 1 => {
@@ -3288,6 +3365,34 @@ fn builtin_method_ret(ty: &Type, m: &str, nargs: usize) -> Option<Type> {
         }
         (Type::Array(_), "clear") if nargs == 0 => Some(Type::Void),
         (Type::Tuple(ts), "len") if nargs == 0 && ts.len() == 0 => Some(int),
+        // char methods
+        (Type::Char, "to_upper") | (Type::Char, "to_lower") if nargs == 0 => Some(Type::Char),
+        (Type::Char, "is_digit")
+        | (Type::Char, "is_alpha")
+        | (Type::Char, "is_alnum")
+        | (Type::Char, "is_whitespace")
+        | (Type::Char, "is_upper")
+        | (Type::Char, "is_lower")
+            if nargs == 0 =>
+        {
+            Some(boolean)
+        }
+        // Option methods
+        (Type::Option(t), "is_some") | (Type::Option(t), "is_none") if nargs == 0 => {
+            let _ = t;
+            Some(boolean)
+        }
+        (Type::Option(t), "unwrap") if nargs == 0 => Some((**t).clone()),
+        (Type::Option(t), "unwrap_or") if nargs == 1 => Some((**t).clone()),
+        // Result methods
+        (Type::Result(t, _), "is_ok") | (Type::Result(t, _), "is_err") if nargs == 0 => {
+            let _ = t;
+            Some(boolean)
+        }
+        (Type::Result(t, _), "unwrap") if nargs == 0 => Some((**t).clone()),
+        (Type::Result(t, _), "unwrap_or") if nargs == 1 => Some((**t).clone()),
+        // universal stringify — any type can be rendered as a string
+        (_, "to_string") | (_, "str") | (_, "stringify") if nargs == 0 => Some(string),
         _ => None,
     }
 }

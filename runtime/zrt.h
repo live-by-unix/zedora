@@ -81,6 +81,14 @@ ZVal zrt_func(int64_t tramp_ptr);
 /* ---- string ops ---- */
 ZVal zrt_str_concat(ZVal a, ZVal b);
 ZVal zrt_str_char_at(ZVal s, int64_t i);
+ZVal zrt_slice(ZVal v, ZVal lo, ZVal hi, int64_t hi_incl);
+ZVal zrt_str_repeat(ZVal s, int64_t n);
+ZVal zrt_char_upper(ZVal c);
+ZVal zrt_char_lower(ZVal c);
+ZVal zrt_char_is(ZVal c, int64_t kind);
+ZVal zrt_is_variant(ZVal e, int64_t eid, int64_t var);
+ZVal zrt_unwrap(ZVal e);
+ZVal zrt_unwrap_or(ZVal e, ZVal dflt);
 int64_t zrt_str_len(ZVal s);
 int64_t zrt_str_eq(ZVal a, ZVal b);
 

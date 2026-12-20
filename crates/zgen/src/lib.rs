@@ -288,6 +288,38 @@ impl<'a> Gen<'a> {
                 );
                 format!("%v{}", r)
             }
+            TExprKind::Slice {
+                recv,
+                start,
+                end,
+                end_inclusive,
+            } => {
+                let c = self.expr(recv);
+                let lo = match start {
+                    Some(e) => self.expr(e),
+                    None => {
+                        let n = self.fresh();
+                        let _ = writeln!(self.out, "  %v{} = call {} @zrt_null()", n, ZVAL);
+                        format!("%v{}", n)
+                    }
+                };
+                let hi = match end {
+                    Some(e) => self.expr(e),
+                    None => {
+                        let n = self.fresh();
+                        let _ = writeln!(self.out, "  %v{} = call {} @zrt_null()", n, ZVAL);
+                        format!("%v{}", n)
+                    }
+                };
+                let incl = if *end_inclusive { 1 } else { 0 };
+                let r = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = call {} @zrt_slice({} {}, {} {}, {} {}, i64 {})",
+                    r, ZVAL, ZVAL, c, ZVAL, lo, ZVAL, hi, incl
+                );
+                format!("%v{}", r)
+            }
             TExprKind::ArrayLit(items) => {
                 let arr = self.fresh();
                 let _ = writeln!(
@@ -764,7 +796,10 @@ impl<'a> Gen<'a> {
     }
 
     fn builtin_call(&mut self, name: &str, args: &[String]) -> String {
-        // name forms: "print:N", "bm.len", "exit", etc.
+        // name forms: "print:N", "bm.len", "bc.is_digit", "exit", etc.
+        if let Some(bc) = name.strip_prefix("bc.") {
+            return self.builtin_char(bc, args);
+        }
         if let Some(bm) = name.strip_prefix("bm.") {
             return self.builtin_method(bm, args);
         }
@@ -973,6 +1008,51 @@ impl<'a> Gen<'a> {
                 }
             }
             "clear" => self.zero_zval(),
+            "is_some" | "is_none" | "is_ok" | "is_err" => {
+                let (eid, var) = match m {
+                    "is_some" => (u32::MAX as i64, 0),
+                    "is_none" => (u32::MAX as i64, 1),
+                    "is_ok" => (u32::MAX as i64 - 1, 0),
+                    _ => (u32::MAX as i64 - 1, 1),
+                };
+                let r = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = call {} @zrt_is_variant({} {}, i64 {}, i64 {})",
+                    r, ZVAL, ZVAL, recv, eid, var
+                );
+                format!("%v{}", r)
+            }
+            "unwrap" => self.str_map(recv, "zrt_unwrap"),
+            "unwrap_or" => {
+                if let Some(d) = arg1 {
+                    let r = self.fresh();
+                    let _ = writeln!(
+                        self.out,
+                        "  %v{} = call {} @zrt_unwrap_or({} {}, {} {})",
+                        r, ZVAL, ZVAL, recv, ZVAL, d
+                    );
+                    format!("%v{}", r)
+                } else {
+                    self.str_map(recv, "zrt_unwrap")
+                }
+            }
+            "to_string" | "str" | "stringify" => self.str_map(recv, "zrt_str_from_val"),
+            "repeat" => {
+                if let Some(v) = arg1 {
+                    let p = self.fresh();
+                    let _ = writeln!(self.out, "  %v{} = extractvalue {} {}, 1", p, ZVAL, v);
+                    let r = self.fresh();
+                    let _ = writeln!(
+                        self.out,
+                        "  %v{} = call {} @zrt_str_repeat({} {}, i64 %v{})",
+                        r, ZVAL, ZVAL, recv, p
+                    );
+                    format!("%v{}", r)
+                } else {
+                    self.zero_zval()
+                }
+            }
             "to_upper" => self.str_map(recv, "zrt_str_upper"),
             "to_lower" => self.str_map(recv, "zrt_str_lower"),
             "trim" => self.str_map(recv, "zrt_str_trim"),
@@ -991,6 +1071,33 @@ impl<'a> Gen<'a> {
                 } else {
                     self.zero_zval()
                 }
+            }
+            _ => self.zero_zval(),
+        }
+    }
+
+    fn builtin_char(&mut self, m: &str, args: &[String]) -> String {
+        let recv = args.first().cloned().unwrap_or_else(|| self.zero_zval());
+        match m {
+            "to_string" | "str" | "stringify" => self.str_map(recv, "zrt_str_from_val"),
+            "to_upper" => self.str_map(recv, "zrt_char_upper"),
+            "to_lower" => self.str_map(recv, "zrt_char_lower"),
+            "is_digit" | "is_alpha" | "is_alnum" | "is_whitespace" | "is_upper" | "is_lower" => {
+                let kind = match m {
+                    "is_digit" => 0,
+                    "is_alpha" => 1,
+                    "is_alnum" => 2,
+                    "is_whitespace" => 3,
+                    "is_upper" => 4,
+                    _ => 5,
+                };
+                let r = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = call {} @zrt_char_is({} {}, i64 {})",
+                    r, ZVAL, ZVAL, recv, kind
+                );
+                format!("%v{}", r)
             }
             _ => self.zero_zval(),
         }
@@ -2081,6 +2188,14 @@ declare %zval @zrt_str_contains(%zval, %zval)
 declare %zval @zrt_str_upper(%zval)
 declare %zval @zrt_str_lower(%zval)
 declare %zval @zrt_str_trim(%zval)
+declare %zval @zrt_slice(%zval, %zval, %zval, i64)
+declare %zval @zrt_str_repeat(%zval, i64)
+declare %zval @zrt_char_upper(%zval)
+declare %zval @zrt_char_lower(%zval)
+declare %zval @zrt_char_is(%zval, i64)
+declare %zval @zrt_is_variant(%zval, i64, i64)
+declare %zval @zrt_unwrap(%zval)
+declare %zval @zrt_unwrap_or(%zval, %zval)
 declare %zval @zrt_struct_new(i64, i64)
 declare %zval @zrt_enum_new(i64, i64, i64)
 declare %zval @zrt_tuple_new(i64)

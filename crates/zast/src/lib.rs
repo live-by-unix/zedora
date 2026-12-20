@@ -290,6 +290,20 @@ pub enum ExprKind {
         recv: Box<Expr>,
         index: Box<Expr>,
     },
+    /// `recv[start..end]`, `recv[start..]`, `recv[..end]`, `recv[..]`.
+    /// `end_inclusive` is true for `..=`.
+    Slice {
+        recv: Box<Expr>,
+        start: Option<Box<Expr>>,
+        end: Option<Box<Expr>>,
+        end_inclusive: bool,
+    },
+    /// Internal marker: `start..` or `start..=` with the end missing
+    /// (only produced inside `[...]`; converted to `Slice` by the parser).
+    RangeTail {
+        start: Box<Expr>,
+        inclusive: bool,
+    },
     ArrayLit(Vec<Expr>),
     StructLit {
         name: String,

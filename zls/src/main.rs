@@ -15,7 +15,7 @@ use std::thread;
 
 use serde_json::{json, Value};
 
-const VERSION: &str = "1.0.0";
+const VERSION: &str = "1.0.1";
 
 #[derive(Default)]
 struct Doc {

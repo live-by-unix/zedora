@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-const VERSION: &str = "1.0.0";
+const VERSION: &str = "1.0.1";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Manifest {

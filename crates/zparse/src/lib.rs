@@ -1511,10 +1511,26 @@ impl<'a> Parser<'a> {
     fn parse_expr_bp(&mut self, min_bp: u8) -> Expr {
         let mut lhs = self.parse_prefix();
         loop {
-            // range expression `a..b` / `a..=b`
-            if matches!(self.tok().kind, TokenKind::DotDot | TokenKind::DotDotEq) {
+            // range expression `a..b` / `a..=b` — lowest precedence, so it
+            // is only recognized when not parsing a tight-binding operand
+            // (e.g. the operand of unary `-`).
+            if min_bp <= 2 && matches!(self.tok().kind, TokenKind::DotDot | TokenKind::DotDotEq) {
                 let inclusive = matches!(self.tok().kind, TokenKind::DotDotEq);
                 self.bump();
+                // `a..]` / `a..=]` — open-ended range, only valid inside `[]`
+                // (converted to a slice by the index parser).
+                if matches!(self.tok().kind, TokenKind::RBracket) {
+                    let span = lhs.span.merge(self.span());
+                    lhs = Expr {
+                        kind: ExprKind::RangeTail {
+                            start: Box::new(lhs),
+                            inclusive,
+                        },
+                        span,
+                        interpolations: vec![],
+                    };
+                    continue;
+                }
                 let rhs = self.parse_expr_bp(5);
                 let span = lhs.span.merge(rhs.span);
                 lhs = Expr {
@@ -2152,13 +2168,55 @@ impl<'a> Parser<'a> {
                 }
                 TokenKind::LBracket => {
                     self.bump();
-                    let idx = self.parse_expr();
+                    let kind = if matches!(self.tok().kind, TokenKind::DotDot | TokenKind::DotDotEq)
+                    {
+                        // `recv[..end]` / `recv[..]` / `recv[..=end]`
+                        let incl = matches!(self.tok().kind, TokenKind::DotDotEq);
+                        self.bump();
+                        if matches!(self.tok().kind, TokenKind::RBracket) {
+                            ExprKind::Slice {
+                                recv: Box::new(expr),
+                                start: None,
+                                end: None,
+                                end_inclusive: incl,
+                            }
+                        } else {
+                            let end = self.parse_expr();
+                            ExprKind::Slice {
+                                recv: Box::new(expr),
+                                start: None,
+                                end: Some(Box::new(end)),
+                                end_inclusive: incl,
+                            }
+                        }
+                    } else {
+                        let idx = self.parse_expr();
+                        match idx.kind {
+                            ExprKind::Range {
+                                start,
+                                end,
+                                inclusive,
+                            } => ExprKind::Slice {
+                                recv: Box::new(expr),
+                                start: Some(start),
+                                end: Some(end),
+                                end_inclusive: inclusive,
+                            },
+                            ExprKind::RangeTail { start, inclusive } => ExprKind::Slice {
+                                recv: Box::new(expr),
+                                start: Some(start),
+                                end: None,
+                                end_inclusive: inclusive,
+                            },
+                            _ => ExprKind::Index {
+                                recv: Box::new(expr),
+                                index: Box::new(idx),
+                            },
+                        }
+                    };
                     self.expect(&TokenKind::RBracket, "']'");
                     expr = Expr {
-                        kind: ExprKind::Index {
-                            recv: Box::new(expr),
-                            index: Box::new(idx),
-                        },
+                        kind,
                         span: span.merge(self.span()),
                         interpolations: vec![],
                     };

@@ -145,6 +145,21 @@ fn stringify(v: &V) -> String {
         V::En(e) => {
             let e = e.borrow();
             let items: Vec<String> = e.payload.iter().map(stringify).collect();
+            // Option/Result sentinels print as Some(x)/None/Ok(x)/Err(e)
+            if e.enum_id == OPT_ID {
+                return if e.variant == 1 {
+                    "None".into()
+                } else {
+                    format!("Some({})", items.join(", "))
+                };
+            }
+            if e.enum_id == RES_ID {
+                return if e.variant == 1 {
+                    format!("Err({})", items.join(", "))
+                } else {
+                    format!("Ok({})", items.join(", "))
+                };
+            }
             format!("Enum#{}.V{}({})", e.enum_id, e.variant, items.join(", "))
         }
         V::Func(_) => "<function>".into(),
@@ -751,6 +766,17 @@ impl<'p> Vm<'p> {
                 let i = self.expr(index);
                 index_get(&r, &i)
             }
+            TExprKind::Slice {
+                recv,
+                start,
+                end,
+                end_inclusive,
+            } => {
+                let r = self.expr(recv);
+                let lo = start.as_ref().map(|e| self.expr(e).to_i64());
+                let hi = end.as_ref().map(|e| self.expr(e).to_i64());
+                slice_val(&r, lo, hi, *end_inclusive)
+            }
             TExprKind::ArrayLit(items) => {
                 let v = V::Arr(Rc::new(RefCell::new(Vec::new())));
                 for it in items {
@@ -940,6 +966,11 @@ impl<'p> Vm<'p> {
                 if matches!(l, V::Str(_)) || matches!(r, V::Str(_)) {
                     return vstr(format!("{}{}", stringify(l), stringify(r)));
                 }
+                if let (V::Arr(a), V::Arr(b)) = (l, r) {
+                    let mut out = a.borrow().clone();
+                    out.extend(b.borrow().iter().cloned());
+                    return V::Arr(Rc::new(RefCell::new(out)));
+                }
                 if l.is_float() || r.is_float() {
                     let d = l.to_f64() + r.to_f64();
                     if matches!(l, V::F32(_)) && matches!(r, V::F32(_)) {
@@ -959,6 +990,25 @@ impl<'p> Vm<'p> {
                 }
             }
             Mul => {
+                // string repetition: "ab" * 3 or 3 * "ab"
+                if let V::Str(s) = l {
+                    if !r.is_float() {
+                        let n = r.to_i64();
+                        if n <= 0 {
+                            return vstr(String::new());
+                        }
+                        return vstr(s.repeat(n as usize));
+                    }
+                }
+                if let V::Str(s) = r {
+                    if !l.is_float() {
+                        let n = l.to_i64();
+                        if n <= 0 {
+                            return vstr(String::new());
+                        }
+                        return vstr(s.repeat(n as usize));
+                    }
+                }
                 if l.is_float() || r.is_float() {
                     V::F64(l.to_f64() * r.to_f64())
                 } else {
@@ -1223,6 +1273,15 @@ impl<'p> Vm<'p> {
                 }
                 V::Void
             }
+            "bm.repeat" => {
+                let s = stringify(args.first().unwrap_or(&V::Void));
+                let n = args.get(1).map(|v| v.to_i64()).unwrap_or(0);
+                if n <= 0 {
+                    vstr(String::new())
+                } else {
+                    vstr(s.repeat(n as usize))
+                }
+            }
             "bm.to_upper" => vstr(stringify(args.first().unwrap_or(&V::Void)).to_uppercase()),
             "bm.to_lower" => vstr(stringify(args.first().unwrap_or(&V::Void)).to_lowercase()),
             "bm.trim" => vstr(
@@ -1239,6 +1298,82 @@ impl<'p> Vm<'p> {
                 let s = stringify(args.first().unwrap_or(&V::Void));
                 let p = stringify(args.get(1).unwrap_or(&V::Void));
                 V::Bool(s.ends_with(&p))
+            }
+            "bm.to_string" | "bm.str" | "bm.stringify" => {
+                vstr(stringify(args.first().unwrap_or(&V::Void)))
+            }
+            "bc.to_string" | "bc.str" | "bc.stringify" => {
+                vstr(stringify(args.first().unwrap_or(&V::Void)))
+            }
+            "bc.to_upper" => match args.first() {
+                Some(V::Char(c)) => V::Char(c.to_uppercase().next().unwrap_or(*c)),
+                _ => V::Char('\0'),
+            },
+            "bc.to_lower" => match args.first() {
+                Some(V::Char(c)) => V::Char(c.to_lowercase().next().unwrap_or(*c)),
+                _ => V::Char('\0'),
+            },
+            "bc.is_digit" | "bc.is_alpha" | "bc.is_alnum" | "bc.is_whitespace" | "bc.is_upper"
+            | "bc.is_lower" => {
+                let kind = match base {
+                    "bc.is_digit" => 0,
+                    "bc.is_alpha" => 1,
+                    "bc.is_alnum" => 2,
+                    "bc.is_whitespace" => 3,
+                    "bc.is_upper" => 4,
+                    _ => 5,
+                };
+                match args.first() {
+                    Some(V::Char(c)) => V::Bool(char_is(*c, kind)),
+                    _ => V::Bool(false),
+                }
+            }
+            "bm.is_some" | "bm.is_none" | "bm.is_ok" | "bm.is_err" => {
+                let (want_id, want_var) = match base {
+                    "bm.is_some" => (OPT_ID, 1usize),
+                    "bm.is_none" => (OPT_ID, 2usize),
+                    "bm.is_ok" => (RES_ID, 1usize),
+                    _ => (RES_ID, 2usize),
+                };
+                let v = args.first().cloned().unwrap_or(V::Void);
+                let ok = match &v {
+                    V::En(e) => {
+                        let e = e.borrow();
+                        e.enum_id == want_id
+                            && e.variant as usize == if want_var == 1 { 0 } else { 1 }
+                    }
+                    _ => false,
+                };
+                V::Bool(ok)
+            }
+            "bm.unwrap" => {
+                let v = args.first().cloned().unwrap_or(V::Void);
+                match &v {
+                    V::En(e) => {
+                        let e = e.borrow();
+                        if e.variant == 0 && !e.payload.is_empty() {
+                            e.payload[0].clone()
+                        } else {
+                            panic!("called unwrap on none/err value")
+                        }
+                    }
+                    _ => panic!("called unwrap on non-enum value"),
+                }
+            }
+            "bm.unwrap_or" => {
+                let v = args.first().cloned().unwrap_or(V::Void);
+                let d = args.get(1).cloned().unwrap_or(V::Void);
+                match &v {
+                    V::En(e) => {
+                        let e = e.borrow();
+                        if e.variant == 0 && !e.payload.is_empty() {
+                            e.payload[0].clone()
+                        } else {
+                            d
+                        }
+                    }
+                    _ => d,
+                }
             }
             "type_name" | "typeof" => {
                 let v = args.first().cloned().unwrap_or(V::Void);
@@ -1357,12 +1492,66 @@ fn val_cmp(l: &V, r: &V) -> Ord3 {
 }
 
 fn val_eq(l: &V, r: &V) -> bool {
+    val_eq_d(l, r, 0)
+}
+
+/// Structural equality; aggregates compare by contents. A depth cap keeps
+/// cyclic structures from recursing forever (degrades to identity).
+fn val_eq_d(l: &V, r: &V, depth: u32) -> bool {
+    if depth > 32 {
+        return std::ptr::eq(l, r);
+    }
     match (l, r) {
         (V::Str(a), V::Str(b)) => a == b,
-        (V::Arr(a), V::Arr(b)) => Rc::ptr_eq(a, b),
-        (V::Strukt(a), V::Strukt(b)) => Rc::ptr_eq(a, b),
-        (V::En(a), V::En(b)) => Rc::ptr_eq(a, b),
-        (V::Tup(a), V::Tup(b)) => Rc::ptr_eq(a, b),
+        (V::Arr(a), V::Arr(b)) => {
+            if Rc::ptr_eq(a, b) {
+                return true;
+            }
+            let x = a.borrow();
+            let y = b.borrow();
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y.iter())
+                    .all(|(p, q)| val_eq_d(p, q, depth + 1))
+        }
+        (V::Strukt(a), V::Strukt(b)) => {
+            if Rc::ptr_eq(a, b) {
+                return true;
+            }
+            let x = a.borrow();
+            let y = b.borrow();
+            x.type_id == y.type_id
+                && x.fields.len() == y.fields.len()
+                && x.fields
+                    .iter()
+                    .zip(y.fields.iter())
+                    .all(|(p, q)| val_eq_d(p, q, depth + 1))
+        }
+        (V::En(a), V::En(b)) => {
+            if Rc::ptr_eq(a, b) {
+                return true;
+            }
+            let x = a.borrow();
+            let y = b.borrow();
+            x.enum_id == y.enum_id
+                && x.variant == y.variant
+                && x.payload.len() == y.payload.len()
+                && x.payload
+                    .iter()
+                    .zip(y.payload.iter())
+                    .all(|(p, q)| val_eq_d(p, q, depth + 1))
+        }
+        (V::Tup(a), V::Tup(b)) => {
+            if Rc::ptr_eq(a, b) {
+                return true;
+            }
+            let x = a.borrow();
+            let y = b.borrow();
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y.iter())
+                    .all(|(p, q)| val_eq_d(p, q, depth + 1))
+        }
         (V::Func(a), V::Func(b)) => a == b,
         _ => {
             format!("{:?}", l) == format!("{:?}", r)
@@ -1392,6 +1581,102 @@ fn index_get(c: &V, i: &V) -> V {
             .cloned()
             .unwrap_or_else(|| panic!("tuple index out of bounds")),
         _ => panic!("cannot index this value"),
+    }
+}
+
+/// char classification for `bc.is_*` methods. kind: 0 digit, 1 alpha,
+/// 2 alnum, 3 whitespace, 4 upper, 5 lower.
+fn char_is(c: char, kind: i64) -> bool {
+    let u = c as u32;
+    let is_lower = (97..=122).contains(&u) || ((0xE0..=0xFE).contains(&u) && u != 0xF7);
+    let is_upper = (65..=90).contains(&u) || (0xC0..=0xDE).contains(&u) && u != 0xD7;
+    let is_alpha = is_lower
+        || is_upper
+        || (0xAA..=0xB4).contains(&u)
+        || (0xB5..=0xB6).contains(&u)
+        || (0xBA..=0xBF).contains(&u)
+        || (0xC0..=0xD6).contains(&u)
+        || (0xD8..=0xF6).contains(&u)
+        || (0xF8..=0xFF).contains(&u)
+        || u >= 0x100;
+    let is_digit = (u >= '0' as u32 && u <= '9' as u32)
+        || (0x660..=0x669).contains(&u)
+        || (0x6F0..=0x6F9).contains(&u);
+    let is_alnum = is_alpha || is_digit;
+    let is_ws = c.is_whitespace();
+    match kind {
+        0 => is_digit,
+        1 => is_alpha,
+        2 => is_alnum,
+        3 => is_ws,
+        4 => is_upper,
+        _ => is_lower,
+    }
+}
+
+/// `recv[lo..hi]` — negative bounds count from the end, `hi_inclusive`
+/// includes the `hi` element. Missing bounds default to the edges.
+fn slice_val(c: &V, lo: Option<i64>, hi: Option<i64>, hi_inclusive: bool) -> V {
+    fn norm(b: Option<i64>, len: usize, dflt: usize) -> usize {
+        let mut i = match b {
+            None => dflt as i64,
+            Some(x) => {
+                let mut v = x;
+                if v < 0 {
+                    v += len as i64;
+                }
+                v
+            }
+        };
+        if i < 0 {
+            i = 0;
+        }
+        if i > len as i64 {
+            i = len as i64;
+        }
+        i as usize
+    }
+    match c {
+        V::Str(s) => {
+            let chars: Vec<char> = s.chars().collect();
+            let n = chars.len();
+            let a = norm(lo, n, 0);
+            let mut b = norm(hi, n, n);
+            if hi_inclusive && hi.is_some() && b < n {
+                b += 1;
+            }
+            if b < a {
+                b = a;
+            }
+            V::Str(Rc::new(chars[a..b].iter().collect::<String>()))
+        }
+        V::Arr(arr) => {
+            let b = arr.borrow();
+            let n = b.len();
+            let a = norm(lo, n, 0);
+            let mut e = norm(hi, n, n);
+            if hi_inclusive && hi.is_some() && e < n {
+                e += 1;
+            }
+            if e < a {
+                e = a;
+            }
+            V::Arr(Rc::new(RefCell::new(b[a..e].to_vec())))
+        }
+        V::Tup(t) => {
+            let b = t.borrow();
+            let n = b.len();
+            let a = norm(lo, n, 0);
+            let mut e = norm(hi, n, n);
+            if hi_inclusive && hi.is_some() && e < n {
+                e += 1;
+            }
+            if e < a {
+                e = a;
+            }
+            V::Tup(Rc::new(RefCell::new(b[a..e].to_vec())))
+        }
+        _ => panic!("cannot slice this value"),
     }
 }
 

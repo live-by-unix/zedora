@@ -190,22 +190,60 @@ int64_t zrt_str_eq(ZVal a, ZVal b) {
     return memcmp(x->data, y->data, (size_t)x->len) == 0;
 }
 
+/* UTF-8 helpers: strings are indexed/sliced by codepoint (matching zvm),
+ * storage stays UTF-8 bytes. */
+static int utf8_seqlen(unsigned char c) {
+    if (c < 0x80) return 1;
+    if ((c & 0xE0) == 0xC0) return 2;
+    if ((c & 0xF0) == 0xE0) return 3;
+    return 4;
+}
+
+/* Byte offset of codepoint index `ci`, or len if ci >= count. */
+static int64_t utf8_byte_off(const char *d, int64_t len, int64_t ci) {
+    int64_t pos = 0, k = 0;
+    while (k < ci && pos < len) {
+        int w = utf8_seqlen((unsigned char)d[pos]);
+        if (pos + w > len) w = 1;
+        pos += w;
+        k++;
+    }
+    return pos;
+}
+
+static int64_t utf8_count(const char *d, int64_t len) {
+    int64_t n = 0;
+    for (int64_t i = 0; i < len;) {
+        int w = utf8_seqlen((unsigned char)d[i]);
+        if (i + w > len) w = 1;
+        i += w;
+        n++;
+    }
+    return n;
+}
+
+/* Decode the codepoint starting at byte offset `i`. */
+static uint32_t utf8_decode_at(const unsigned char *d, int64_t len, int64_t i) {
+    uint32_t cp;
+    int n;
+    if (d[i] < 0x80) { cp = d[i]; n = 1; }
+    else if ((d[i] & 0xE0) == 0xC0) { cp = d[i] & 0x1F; n = 2; }
+    else if ((d[i] & 0xF0) == 0xE0) { cp = d[i] & 0x0F; n = 3; }
+    else { cp = d[i] & 0x07; n = 4; }
+    for (int k = 1; k < n && i + k < len; k++) cp = (cp << 6) | (d[i + k] & 0x3F);
+    return cp;
+}
+
 ZVal zrt_str_char_at(ZVal s, int64_t i) {
     ZStr *z = (ZStr *)(intptr_t)s.payload;
-    if (i < 0 || i >= z->len) {
+    if (s.tag != ZV_STR) { ZVal t = zrt_str_from_val(s); s = t; z = (ZStr *)(intptr_t)s.payload; }
+    int64_t n = utf8_count(z->data, z->len);
+    if (i < 0 || i >= n) {
         fprintf(stderr, "panic: string index out of bounds (%lld)\n", (long long)i);
         exit(134);
     }
-    /* decode UTF-8 codepoint at byte offset i */
-    unsigned char *d = (unsigned char *)z->data;
-    uint32_t cp;
-    int len;
-    if (d[i] < 0x80) { cp = d[i]; len = 1; }
-    else if ((d[i] & 0xE0) == 0xC0) { cp = d[i] & 0x1F; len = 2; }
-    else if ((d[i] & 0xF0) == 0xE0) { cp = d[i] & 0x0F; len = 3; }
-    else { cp = d[i] & 0x07; len = 4; }
-    for (int k = 1; k < len && i + k < z->len; k++) cp = (cp << 6) | (d[i + k] & 0x3F);
-    ZVal v = { ZV_CHAR, 0, (int64_t)cp };
+    int64_t off = utf8_byte_off(z->data, z->len, i);
+    ZVal v = { ZV_CHAR, 0, (int64_t)utf8_decode_at((unsigned char *)z->data, z->len, off) };
     return v;
 }
 
@@ -257,10 +295,14 @@ ZVal zrt_slice(ZVal v, ZVal lo, ZVal hi, int64_t hi_incl) {
     switch (v.tag) {
         case ZV_STR: {
             ZStr *s = (ZStr *)(intptr_t)v.payload;
-            zrt_slice_span(s->len, lo, hi, hi_incl, &a, &b);
-            ZVal r = zrt_str_new_len(NULL, b - a);
+            /* bounds are codepoint indices; map to byte offsets */
+            int64_t n = utf8_count(s->data, s->len);
+            zrt_slice_span(n, lo, hi, hi_incl, &a, &b);
+            int64_t ba = utf8_byte_off(s->data, s->len, a);
+            int64_t bb = utf8_byte_off(s->data, s->len, b);
+            ZVal r = zrt_str_new_len(NULL, bb - ba);
             ZStr *z = (ZStr *)(intptr_t)r.payload;
-            memcpy(z->data, s->data + a, (size_t)(b - a));
+            memcpy(z->data, s->data + ba, (size_t)(bb - ba));
             return r;
         }
         case ZV_ARRAY: {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6 — Unicode-Correct Strings
+
+### Fixes
+- **String indexing & slicing are now codepoint-based in native builds**: `"héllo"[1]` returned a garbage char and `"héllo"[0..2]` produced invalid UTF-8 (`h\uFFFD`) — the runtime indexed/sliced raw bytes while `len()`, `chars()`, and the interpreter were already codepoint-aware. Added UTF-8 helpers (`utf8_count`, `utf8_byte_off`, `utf8_decode_at`) so `s[i]`, `s[a..b]`, and `s[a..=b]` match zvm semantics exactly on non-ASCII text
+
 ## 1.0.5 — Real Casts & IR Fixes
 
 ### Language

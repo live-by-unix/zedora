@@ -51,7 +51,7 @@ for i in range(0, len(to_upload), BATCH):
     print(f"uploaded batch {i//BATCH + 1} ({len(batch)} files)")
 
 req("POST", "/pages/assets/upsert-hashes", {"hashes": hashes})
-manifest = {rel: h for rel, (h, _) in files.items()}
+manifest = {"/" + rel: h for rel, (h, _) in files.items()}
 with open(MANIFEST_OUT, "w") as f:
     json.dump(manifest, f)
 print(f"manifest written: {MANIFEST_OUT} ({len(manifest)} entries)")

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Memory Model — Zedora Docs</title>
-<meta name="description" content="Zedora's current memory model: no ownership or borrow checking, tagged ZVal runtime representation, value semantics, and what this means for your code.">
+<meta name="description" content="Zedora's memory model: partial ownership and borrow checking (definite assignment, immutable bindings, borrow conflicts), the tagged ZVal runtime, and what this means for your code.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Memory Model — Zedora Docs">
 <meta property="og:description" content="Ownership, borrows, and runtime representation in current Zedora.">
@@ -15,17 +15,28 @@
 <body>
 <main id="zd-content"><article>
 <h1>Memory Model</h1>
-<p class="page-desc">The honest answer: Zedora does <strong>not</strong> have ownership or borrow checking yet. This page explains what that means concretely.</p>
+<p class="page-desc">Zedora has <strong>partial</strong> ownership and borrow checking: definite-assignment, immutable-binding, and borrow-conflict rules are enforced at compile time. There are still no move semantics or lifetimes.</p>
 
-<h2 id="no-ownership">No ownership/borrow checking</h2>
-<p>The compiler performs <strong>no move analysis, no borrow checking, and no lifetime tracking</strong>. There is no equivalent of Rust's ownership rules. Values are managed by the runtime:</p>
+<h2 id="ownership">Ownership &amp; borrow checking</h2>
+<p>The checker (<code>zsem</code>) runs an ownership pass over every function — including monomorphized generics — that enforces:</p>
+<table>
+  <tr><th>Rule</th><th>Code</th><th>Meaning</th></tr>
+  <tr><td>Definite assignment</td><td><code>Z0504</code></td><td>Use of a possibly-uninitialized variable</td></tr>
+  <tr><td>Immutable binding</td><td><code>Z0509</code></td><td>Assignment to a <code>let</code> (non-<code>mut</code>) variable</td></tr>
+  <tr><td>Borrow conflicts</td><td><code>Z0505</code>/<code>Z0506</code>/<code>Z0508</code></td><td>Assignment while a variable is borrowed; conflicting shared/mutable borrows</td></tr>
+</table>
+<p><code>&amp;x</code> creates a borrow: while it is live, assigning to <code>x</code> is an error (Z0508), and a second borrow of the wrong kind conflicts (Z0505/Z0506). Borrows created by <code>&amp;</code> are tracked per function; they do not escape into calls.</p>
+<p><strong>What is <em>not</em> checked:</strong> there is no move analysis — passing an aggregate to a function does not consume it, because runtime values are shared references. There are no lifetimes or drop semantics; borrows are scoped to the function body, not tracked across calls.</p>
+
+<h2 id="runtime">Runtime representation</h2>
+<p>Values are managed by the runtime, not by ownership:</p>
 <ul>
   <li><strong>Tree-walking VM</strong> (<code>zedora check</code>/<code>test</code>, interpreter paths): values are Rust-side <code>Rc&lt;RefCell&gt;</code> structures with reference counting.</li>
   <li><strong>Native backend</strong>: every value is a 16-byte tagged union (<code>ZVal = { i64 tag|pad, i64 payload }</code>) matching the C ABI; heap objects are allocated by the C runtime (<code>runtime/zrt.c</code>).</li>
 </ul>
 <p>Practical consequences:</p>
 <ul>
-  <li>You can alias mutable data freely — there are no compile-time aliasing errors.</li>
+  <li>Aliasing is still possible across function boundaries — the borrow checker is intra-procedural only.</li>
   <li>Closures capture by value-snapshot (see <a href="functions.html#captures">closures</a>), so the classic capture problem is sidestepped rather than solved by borrows.</li>
   <li>Memory reclamation is runtime-managed; there is no deterministic <code>drop</code>.</li>
 </ul>
@@ -38,21 +49,21 @@
   <li><code>payload</code> holds the value or a pointer to heap data.</li>
   <li>Structs/enums/tuples/arrays/strings/functions are heap-allocated; small values are immediate.</li>
 </ul>
-<p>This uniform representation is why generics "just work" at runtime — a <code>[T]</code> doesn't need monomorphized layout — but it also means there is no static layout specialization yet.</p>
+<p>Generic functions are monomorphized at compile time, but every specialization still uses this uniform representation — a <code>[T]</code> doesn't need a different runtime layout per <code>T</code>.</p>
 
 <h2 id="references">References and pointers</h2>
-<p><code>&amp;T</code> reference types, <code>*</code> dereference, and <code>ref</code>/<code>mut</code> parameter modifiers <strong>parse</strong> but have limited backend support. Do not rely on pointer semantics today; pass values directly.</p>
+<p><code>&amp;T</code> types as <code>Type::Ref</code> and member access auto-dereferences through it, but the borrow is not a real pointer at runtime — it evaluates to the underlying value. <code>*</code> dereference, <code>ptr</code>, and <code>ref</code>/<code>mut</code> parameter modifiers parse with limited backend support. Do not rely on pointer semantics; pass values directly.</p>
 
 <h2 id="implications">What this means for you</h2>
 <table>
   <tr><th>Concern</th><th>Current behavior</th></tr>
   <tr><td>Memory leaks</td><td>Runtime-managed; long-running programs should be profiled</td></tr>
-  <tr><td>Aliasing bugs</td><td>Possible — no borrow checker to catch them</td></tr>
+  <tr><td>Aliasing bugs</td><td>Intra-procedural borrows are checked; cross-function aliasing is not</td></tr>
   <tr><td>Deep recursion</td><td>May exhaust the native stack; prefer iteration for deep recursion</td></tr>
   <tr><td>C interop</td><td><code>extern</code> parses but is not implemented</td></tr>
 </table>
 
-<div class="note">Ownership and borrow checking are on the roadmap (see <a href="../status.html">Development Status</a>). Until then, write code as if values have copy/GC semantics and avoid depending on move semantics.</div>
+<div class="note">Full move semantics, lifetimes, and inter-procedural borrow checking remain on the roadmap (see <a href="../status.html">Development Status</a>). Write code as if values have shared-reference semantics.</div>
 </article></main>
 <script src="../assets/js/search-index.js"></script>
 <script src="../assets/js/highlight.js"></script>

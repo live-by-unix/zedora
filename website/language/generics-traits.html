@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Generics, Traits &amp; Classes — Zedora Docs</title>
-<meta name="description" content="Honest status of Zedora generics, traits, interfaces, classes, and where clauses: what parses, what type-checks, and what the backends support.">
+<meta name="description" content="Zedora generics (monomorphization with type inference), traits and impl validation with static dispatch, classes, and where clauses — honest implementation status.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Generics, Traits &amp; Classes — Zedora Docs">
 <meta property="og:description" content="Implementation status of advanced type-system features in Zedora.">
@@ -15,30 +15,58 @@
 <body>
 <main id="zd-content"><article>
 <h1>Generics, Traits &amp; Classes</h1>
-<p class="page-desc">This page documents the <em>actual</em> state of Zedora's advanced type-system features. Much of the syntax exists; backend support is incomplete. Nothing here should be treated as production-ready.</p>
+<p class="page-desc">Generics monomorphize per call site and traits dispatch statically through them. Classes remain struct aliases. This page documents what actually works today.</p>
 
 <h2 id="generics">Generics</h2>
-<p>Generic syntax parses on functions, structs, enums, traits, and impls:</p>
-<pre class="code" data-lang="zda"><code>struct Pair&lt;T&gt; {
-    first: T,
-    second: T,
+<p>Generic functions take type parameters that are <strong>inferred from call-site arguments</strong> and monomorphized — a specialized copy is generated per concrete type combination:</p>
+<pre class="code" data-lang="zda"><code>func identity&lt;T&gt;(x: T) -&gt; T {
+    return x
 }
 
-func identity&lt;T&gt;(x: T) -&gt; T {
-    return x
+func head&lt;T&gt;(a: [T]) -&gt; T {
+    return a[0]
+}
+
+func main() {
+    assert_eq(identity(42), 42)        // identity&lt;int&gt;
+    assert_eq(identity("hi"), "hi")   // identity&lt;string&gt;
+    assert_eq(head([10, 20]), 10)      // head&lt;int&gt;
 }</code></pre>
-<p><strong>Status:</strong> partial. The parser accepts <code>Name&lt;T&gt;</code> type references and type-parameter lists, and the semantic analyzer has partial generic handling (<code>Type::Param</code>). However, <strong>monomorphization is not implemented</strong> — generic functions and types are not specialized per type argument in either backend. In practice, prefer concrete types today.</p>
+<p><strong>Status: implemented.</strong> Type arguments are <strong>inferred</strong> from the call site — there is no turbofish syntax (<code>f&lt;int&gt;(x)</code> does not parse). Supported:</p>
+<ul>
+  <li>Nested generic calls and generic calls inside generic bodies (instantiations cascade)</li>
+  <li>Generic methods on structs/enums</li>
+  <li>Field access, indexing, slicing, and builtin method calls on type parameters (dispatched dynamically at runtime for builtin methods)</li>
+  <li>Multiple type parameters: <code>func pair&lt;A, B&gt;(a: A, b: B)</code></li>
+</ul>
+<p><strong>Limitations:</strong> generic <em>structs/enums</em> (<code>struct Pair&lt;T&gt;</code>) parse but fields keep their declared type — generic aggregate layouts are not monomorphized. Prefer concrete field types today.</p>
 
 <h2 id="traits">Traits and interfaces</h2>
-<pre class="code" data-lang="zda"><code>trait Drawable {
-    func draw(self)
-    func area(self) -&gt; int
+<pre class="code" data-lang="zda"><code>trait Greet {
+    func greet(self) -&gt; string
 }
 
-interface Named {
-    func name(self) -&gt; string
+struct Dog {}
+impl Greet for Dog {
+    func greet(self) -&gt; string { return "woof" }
+}
+
+struct Cat {}
+impl Greet for Cat {
+    func greet(self) -&gt; string { return "meow" }
+}
+
+// static dispatch through a generic parameter
+func speak&lt;T&gt;(x: T) -&gt; string {
+    return x.greet()
+}
+
+func main() {
+    assert_eq(speak(Dog {}), "woof")
+    assert_eq(speak(Cat {}), "meow")
 }</code></pre>
-<p><strong>Status:</strong> declarations parse (including <code>interface</code> as an alias and supertrait syntax after <code>:</code>, which is skipped). <code>impl Drawable for Shape { ... }</code> blocks parse. <strong>Trait dispatch is not implemented</strong> — there is no vtable or static dispatch through trait bounds in the backends.</p>
+<p><strong>Status: implemented (static dispatch).</strong> Trait declarations parse bodyless method signatures; <code>impl Trait for Type</code> is checked against them — missing methods, wrong parameter counts/types, and return-type mismatches are errors (Z0450–Z0454). When a generic function calls a method on a type parameter, the call is resolved to the concrete impl at each monomorphized call site, so <code>speak&lt;Dog&gt;</code> calls <code>Dog::greet</code> and <code>speak&lt;Cat&gt;</code> calls <code>Cat::greet</code>.</p>
+<p><strong>Limitations:</strong> there are no trait objects or <code>dyn Trait</code> values for user-defined methods — dispatch is always static. <code>interface</code> parses as an alias for <code>trait</code>; supertrait syntax after <code>:</code> is accepted but not enforced. <code>where</code> clauses parse but constraints are not checked.</p>
 
 <h2 id="classes">Classes</h2>
 <pre class="code" data-lang="zda"><code>class Widget {
@@ -48,19 +76,14 @@ interface Named {
 <p><strong>Status:</strong> <code>class</code> parses into the same AST node as <code>struct</code> with an <code>is_class</code> flag. Construction, field access, and <code>impl</code> methods work identically to structs. There are <strong>no</strong> constructors, destructors, inheritance (<code>extends</code> is reserved but unimplemented), or virtual dispatch.</p>
 
 <h2 id="where">Where clauses</h2>
-<p><code>where</code> clauses parse after declarations (<code>func f&lt;T&gt;(x: T) -&gt; T where T: Clone { ... }</code>) but constraints are not enforced.</p>
+<p><code>where</code> clauses parse after declarations (<code>func f&lt;T&gt;(x: T) -&gt; T where T: Clone { ... }</code>) but constraints are not enforced — they are accepted and ignored.</p>
 
-<h2 id="what-works-today">What to use instead</h2>
-<table>
-  <tr><th>Want</th><th>Use today</th></tr>
-  <tr><td>Generic container</td><td>Concrete arrays <code>[T]</code> per element type, or <code>dyn</code></td></tr>
-  <tr><td>Polymorphism</td><td>Enums with payload variants + <code>match</code></td></tr>
-  <tr><td>Shared behavior</td><td>Duplicate the function or use a higher-order function parameter</td></tr>
-  <tr><td>Optional value</td><td><code>Option&lt;T&gt;</code> / <code>T?</code></td></tr>
-  <tr><td>Fallible operation</td><td><code>Result&lt;T, E&gt;</code> + <code>?</code></td></tr>
-</table>
-
-<div class="warning"><strong>Do not build on these yet.</strong> Code using generics, traits, or classes may parse and partially type-check, but behavior in native binaries is undefined. Track <a href="https://github.com/live-by-unix/zedora/blob/main/DEVELOPMENT_STATUS.md">DEVELOPMENT_STATUS.md</a> for updates.</div>
+<h2 id="caveats">Caveats</h2>
+<ul>
+  <li>Generic functions must be called with concrete types — a generic function that is never instantiated produces no code.</li>
+  <li>Methods on type parameters resolve to builtin methods dynamically (<code>bm.dyn</code>); user-defined trait methods resolve statically after monomorphization.</li>
+  <li>Recursive generic instantiation is supported (generics calling generics), but infinitely-recursive type instantiation will not terminate compilation.</li>
+</ul>
 </article></main>
 <script src="../assets/js/search-index.js"></script>
 <script src="../assets/js/highlight.js"></script>

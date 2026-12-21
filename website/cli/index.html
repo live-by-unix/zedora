@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI Reference — Zedora Docs</title>
-<meta name="description" content="Every zedora command: new, build, run, check, test, clean, fmt, emit-ir, version, help — syntax, options, exit codes, and examples.">
+<meta name="description" content="Every zedora command: new, build, run, check, test, clean, fmt, emit-ir, lint, doc, version, help — syntax, options, exit codes, and examples.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="CLI Reference — Zedora Docs">
 <meta property="og:description" content="Complete zedora command-line reference.">
@@ -75,6 +75,14 @@ test math.test ... ok
 <h2 id="emit-ir">emit-ir</h2>
 <pre class="code" data-lang="console"><code>zedora emit-ir [file.zda] &gt; out.ll</code></pre>
 <p>Runs the full front end and prints the generated LLVM IR to stdout. No object or binary is produced. Useful for inspecting codegen or feeding IR into other LLVM tools.</p>
+
+<h2 id="lint">lint</h2>
+<pre class="code" data-lang="console"><code>zedora lint [file.zda]</code></pre>
+<p>Runs the full front end with lint warnings enabled and prints diagnostics. Currently reports unused variables (<code>Z0501</code>) and unneeded <code>mut</code> (<code>Z0502</code>). Prints <code>lint: ok (N warning(s))</code> on success; exit 1 if compilation fails.</p>
+
+<h2 id="doc">doc</h2>
+<pre class="code" data-lang="console"><code>zedora doc [path]</code></pre>
+<p>Generates Markdown API documentation from <code>///</code> doc comments — the same generator as the standalone <code>zdoc</code> binary. See <a href="../guides/zdoc.html">the zdoc guide</a>.</p>
 
 <h2 id="exit-codes">Exit codes</h2>
 <table>

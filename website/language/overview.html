@@ -46,19 +46,18 @@
 
 <h2 id="partial">Partially implemented</h2>
 <ul>
-  <li><strong>Generics</strong> — <code>Name&lt;T&gt;</code> syntax parses and is partially checked, but there is no monomorphization; generic code does not specialize per type argument.</li>
-  <li><strong>Traits</strong> — <code>trait</code>/<code>interface</code> declarations and <code>impl Trait for Type</code> blocks parse, but trait dispatch is not implemented in the backends.</li>
   <li><strong>Classes</strong> — <code>class</code> parses into the struct representation (<code>is_class</code> flag); there is no separate class semantics (no constructors, inheritance, or virtual dispatch).</li>
-  <li><strong>References</strong> — <code>&amp;T</code>, <code>*</code>, <code>ref</code>, <code>mut</code> parameters parse; pointer/reference semantics are not fully implemented.</li>
+  <li><strong>References</strong> — <code>&amp;T</code> types as <code>Ref</code> with auto-deref and intra-procedural borrow checking; <code>*</code>, <code>ref</code>, <code>mut</code> parameters parse with limited backend support; no move semantics or lifetimes.</li>
   <li><strong>Type suffixes</strong> — <code>i8..i128</code>, <code>u8..u128</code>, <code>f32</code> are accepted syntactically, but runtime arithmetic treats all integers as <code>i64</code>.</li>
+  <li><strong>Generic aggregates</strong> — <code>struct Pair&lt;T&gt;</code> parses but field types aren't monomorphized.</li>
 </ul>
 
 <h2 id="planned">Planned / not implemented</h2>
 <ul>
-  <li><strong>Ownership &amp; borrow checking</strong> — no move/borrow semantics yet. Values behave like garbage-collected or runtime-managed values; see <a href="memory-model.html">Memory Model</a>.</li>
-  <li><strong>Async/await</strong> — <code>async</code>/<code>await</code> parse, but the semantic analyzer reports <code>Z0424: async/await is not yet implemented</code>.</li>
-  <li><strong>Monomorphized generics &amp; trait dispatch</strong> — roadmap items.</li>
-  <li><strong>Concurrency</strong> — no threads, channels, or async runtime exist yet.</li>
+  <li><strong>Full ownership semantics</strong> — move analysis, lifetimes, and inter-procedural borrow checking remain future work. See <a href="memory-model.html">Memory Model</a>.</li>
+  <li><strong>Trait objects</strong> — trait dispatch is static (through monomorphized generics); no <code>dyn Trait</code> values.</li>
+  <li><strong>Real async scheduler &amp; channels</strong> — <code>async</code>/<code>await</code> run eagerly; <code>spawn</code>/<code>join</code>/<code>sleep</code> exist but there are no channels, actors, or locks. See <a href="concurrency.html">Concurrency</a>.</li>
+  <li><strong>Where-clause enforcement</strong> — constraints parse but aren't checked.</li>
 </ul>
 
 <h2 id="hello">Hello World</h2>

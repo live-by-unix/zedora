@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Diagnostics Index — Zedora Docs</title>
-<meta name="description" content="Every Zedora diagnostic code: Z0101–Z0445 lexical, parse, module, and semantic errors with explanations and fixes.">
+<meta name="description" content="Every Zedora diagnostic code: Z0101–Z0509 lexical, parse, module, semantic, trait, and ownership/lint diagnostics with explanations and fixes.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Diagnostics Index — Zedora Docs">
 <meta property="og:description" content="Complete error-code database for the Zedora compiler.">
@@ -15,7 +15,7 @@
 <body>
 <main id="zd-content"><article>
 <h1>Diagnostics Index</h1>
-<p class="page-desc">Every diagnostic code the Zedora compiler emits, extracted from <code>zlex</code>, <code>zparse</code>, and <code>zsem</code>. All diagnostics are currently errors; the warning/note/help severities exist in the engine but no warning codes are emitted yet.</p>
+<p class="page-desc">Every diagnostic code the Zedora compiler emits, extracted from <code>zlex</code>, <code>zparse</code>, and <code>zsem</code>. Most diagnostics are errors; <code>Z0501</code>/<code>Z0502</code> are warnings emitted by <code>zedora lint</code>.</p>
 
 <h2 id="format">Diagnostic format</h2>
 <pre class="code" data-lang="console"><code>error: cannot find module 'foo' [Z0303]
@@ -24,7 +24,7 @@
  1 | import foo
    |        ^^^
    = help: check the module path and search directories</code></pre>
-<p>Codes are stable — <code>Z01xx</code> lexical, <code>Z02xx</code> parse, <code>Z03xx</code> modules, <code>Z04xx</code> semantic.</p>
+<p>Codes are stable — <code>Z01xx</code> lexical, <code>Z02xx</code> parse, <code>Z03xx</code> modules, <code>Z04xx</code> semantic/type-system, <code>Z05xx</code> ownership &amp; lint.</p>
 
 <h2 id="search-diag">Search</h2>
 <p><input id="diag-filter" type="search" placeholder="Filter by code, title, or text…" style="width:100%;max-width:480px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg);font-size:14px;"></p>
@@ -71,7 +71,7 @@ var DIAGS = [
 ["Z0421","Semantics","Enum has no variant","An enum literal <code>Name::Var(...)</code> names a variant that doesn't exist."],
 ["Z0422","Semantics","Unknown enum","An enum literal references an undeclared enum name."],
 ["Z0423","Semantics","'?' requires Result or Option","The <code>?</code> operator was applied to a value that isn't <code>Result</code>/<code>Option</code>."],
-["Z0424","Semantics","async/await not implemented","<code>async</code>/<code>await</code> syntax is reserved but rejected by the checker. Remove it — see <a href=\"../language/concurrency.html\">Concurrency</a>."],
+["Z0424","Semantics","Reserved","Formerly rejected <code>async</code>/<code>await</code>; the code is no longer emitted — async/await is supported with eager semantics (see <a href=\"../language/concurrency.html\">Concurrency</a>)."],
 ["Z0425","Semantics","new requires struct or enum","<code>new T(...)</code> where T isn't a struct or enum type."],
 ["Z0426","Semantics","Module has no member / invalid open range","Two meanings: (a) <code>mod.path.member</code> names a missing module member; (b) an open-ended range like <code>a..</code> was used outside index brackets <code>[]</code> — open ranges are only valid as slice bounds."],
 ["Z0428","Semantics","No field on path","A dotted path segment isn't a field of the preceding struct value."],
@@ -84,7 +84,21 @@ var DIAGS = [
 ["Z0442","Semantics","Must be integer type","An operation (index, shift, bitwise, repeat count) required an integer and got something else."],
 ["Z0443","Semantics","Operator not defined for types","Arithmetic (<code>+</code> <code>-</code> <code>*</code> <code>/</code> <code>%</code>) applied to incompatible types. Strings support <code>+</code>/<code>*</code>; arrays support <code>+</code> only."],
 ["Z0444","Semantics","Cannot compare types","<code>==</code>/<code>!=</code>/<code>&lt;</code>/<code>&gt;</code> applied to incompatible types (e.g. int vs string)."],
-["Z0445","Semantics","Bitwise operator requires integers","<code>&amp;</code> <code>|</code> <code>^</code> <code>&lt;&lt;</code> <code>&gt;&gt;</code> <code>~</code> need integer operands."]
+["Z0445","Semantics","Bitwise operator requires integers","<code>&amp;</code> <code>|</code> <code>^</code> <code>&lt;&lt;</code> <code>&gt;&gt;</code> <code>~</code> need integer operands."],
+["Z0450","Traits","Unknown trait in impl","<code>impl T for Type</code> where <code>T</code> isn't a declared trait. Declare the trait or fix the name."],
+["Z0451","Traits","Missing required method","An <code>impl Trait for Type</code> block doesn't define a method the trait requires. Add the method with a matching signature."],
+["Z0452","Traits","Wrong parameter count","An impl method's parameter count doesn't match the trait signature (receiver excluded)."],
+["Z0453","Traits","Parameter type mismatch","An impl method's parameter type doesn't match the trait signature at the given position."],
+["Z0454","Traits","Return type mismatch","An impl method's return type doesn't match the trait signature."],
+["Z0501","Lint","Unused variable","A <code>let</code>/<code>var</code> binding is never read (warning, <code>zedora lint</code> only). Remove it or prefix with <code>_</code>."],
+["Z0502","Lint","Unneeded mut","A <code>var</code> binding is never reassigned (warning, <code>zedora lint</code> only). Use <code>let</code> instead."],
+["Z0503","Ownership","Use of moved value","Reserved — move semantics are not enforced; listed for completeness."],
+["Z0504","Ownership","Possibly-uninitialized variable","A variable is read on a path where it may not have been assigned. Initialize it or restructure control flow."],
+["Z0505","Ownership","Cannot move out of borrowed value","Reserved — move semantics are not enforced; listed for completeness."],
+["Z0506","Ownership","Conflicting borrows","A shared borrow (<code>&amp;x</code>) is created while <code>x</code> is mutably borrowed, or vice versa. End the conflicting borrow first."],
+["Z0507","Ownership","Assign to moved value","Reserved — move semantics are not enforced; listed for completeness."],
+["Z0508","Ownership","Assign to borrowed variable","A variable is assigned while a borrow of it is still live. Use the borrow or end its scope first."],
+["Z0509","Ownership","Assign to immutable variable","A <code>let</code> (non-<code>mut</code>) binding is assigned to. Declare it with <code>var</code> or remove the assignment."]
 ];
 
 (function () {

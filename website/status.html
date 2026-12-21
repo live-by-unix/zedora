@@ -27,25 +27,29 @@
   <li>String interpolation <code>"{expr}"</code>, deep structural equality</li>
   <li><code>Option</code>/<code>Result</code>, <code>?</code> propagation, unwrap helpers</li>
   <li>Modules &amp; imports including <code>std.math</code>/<code>std.string</code>/<code>std.convert</code></li>
+  <li>Generics monomorphization with call-site type inference (nested generics, generic methods)</li>
+  <li>Traits: <code>impl Trait for Type</code> validation (Z0450–Z0454) + static dispatch through generics</li>
+  <li>Ownership/borrow checking: definite assignment, immutable bindings, borrow conflicts</li>
+  <li><code>async</code>/<code>await</code> (eager run-to-completion); <code>spawn</code>/<code>join</code>/<code>sleep</code> — pthreads natively, eager in the VM</li>
+  <li><code>zedora lint</code> (Z0501/Z0502 warnings) and <code>zedora doc</code> subcommands</li>
   <li>Toolchain: <code>zpm</code>, <code>zdoc</code>, <code>zedora-lsp</code>, VS Code + Zed extensions</li>
 </ul>
 
 <h2 id="partial">Partially implemented</h2>
 <ul>
-  <li><strong>Generics</strong> — syntax and partial checking; no monomorphization</li>
-  <li><strong>Traits/interfaces</strong> — declarations and <code>impl Trait for Type</code> parse; no dispatch</li>
   <li><strong>Classes</strong> — parse as structs; no constructors/inheritance/virtuals</li>
-  <li><strong>References/pointers</strong> — <code>&amp;T</code>, <code>ref</code>, <code>mut</code> parse; limited backend support</li>
+  <li><strong>References/pointers</strong> — <code>&amp;T</code> types as <code>Ref</code> with auto-deref and borrow tracking; <code>ref</code>/<code>mut</code> params parse; limited backend support; no move semantics or lifetimes</li>
+  <li><strong>Generic aggregates</strong> — <code>struct Pair&lt;T&gt;</code> parses but fields aren't monomorphized</li>
   <li><strong>Integer widths</strong> — <code>i8..i128</code>/<code>u8..u128</code> accepted; runtime arithmetic is i64</li>
 </ul>
 
 <h2 id="not-yet">Not implemented</h2>
 <ul>
-  <li>Ownership &amp; borrow checking</li>
-  <li>Async/await backends (rejected with <code>Z0424</code>)</li>
-  <li>Generics monomorphization, trait dispatch</li>
-  <li>Concurrency primitives</li>
-  <li><code>zedora lint</code>, <code>zedora doc</code> subcommands (roadmap)</li>
+  <li>Trait objects / <code>dyn Trait</code> for user methods (static dispatch only)</li>
+  <li>Async scheduler — <code>await</code> is eager; no real task suspension</li>
+  <li>Channels, actors, atomics/locks, SIMD</li>
+  <li>Inter-procedural borrow checking, move semantics, lifetimes</li>
+  <li><code>where</code> clause constraint enforcement</li>
 </ul>
 
 <h2 id="known-issues">Known issues</h2>

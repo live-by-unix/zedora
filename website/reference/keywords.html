@@ -61,10 +61,10 @@
 </table>
 
 <h2 id="reserved">Reserved keywords (parsed, limited support)</h2>
-<p>These lex as keywords and may appear in the grammar, but their semantics are not implemented:</p>
+<p>These lex as keywords and may appear in the grammar, but most have unimplemented or limited semantics (<code>async</code>/<code>await</code> are now implemented — see below):</p>
 <table>
   <tr><th>Keyword(s)</th><th>Intended use</th></tr>
-  <tr><td><code>async</code> / <code>await</code></td><td>Async functions — rejected with <code>Z0424</code></td></tr>
+  <tr><td><code>async</code> / <code>await</code></td><td>Async functions — implemented with eager run-to-completion semantics (see <a href="../language/concurrency.html">Concurrency</a>)</td></tr>
   <tr><td><code>unsafe</code> / <code>extern</code></td><td>Unsafe blocks / extern declarations</td></tr>
   <tr><td><code>move</code></td><td>Move semantics (future ownership)</td></tr>
   <tr><td><code>try</code> / <code>catch</code> / <code>throw</code></td><td>Exception handling</td></tr>

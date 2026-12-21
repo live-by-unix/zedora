@@ -71,7 +71,7 @@ zedora run      # full native build + execute</code></pre>
   <tr><td><code>Z0430 expects N arguments, got M</code></td><td>Wrong arity at a call site</td></tr>
   <tr><td><code>Z0432 no method 'x' on T</code></td><td>Method doesn't exist on that type — check <a href="../reference/methods.html">builtin methods</a></td></tr>
   <tr><td><code>Z0440 expected T, found U</code></td><td>Type mismatch — often an annotation or inference issue</td></tr>
-  <tr><td><code>Z0424 async/await not implemented</code></td><td>Async syntax is reserved; remove it</td></tr>
+  <tr><td><code>Z0424</code></td><td>Reserved — no longer emitted; async/await is supported</td></tr>
   <tr><td>Runtime panic "division by zero"</td><td>Guard <code>/</code> and <code>%</code> operands</td></tr>
   <tr><td>Runtime panic "array index out of bounds"</td><td>Check indices; use <code>first()</code>/<code>last()</code> for safe access</td></tr>
 </table>

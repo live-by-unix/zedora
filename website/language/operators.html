@@ -77,7 +77,7 @@ s[-3..]    // negative bounds count from the end</code></pre>
   <tr><th>Syntax</th><th>Meaning</th></tr>
   <tr><td><code>expr?</code></td><td>Propagate <code>Err</code>/<code>None</code> from a <code>Result</code>/<code>Option</code>; unwrap the success value otherwise. Requires the enclosing function to return a compatible type.</td></tr>
   <tr><td><code>expr as T</code></td><td>Cast to type <code>T</code> (see <a href="types.html#casts">casts</a>).</td></tr>
-  <tr><td><code>expr.await</code> / <code>await expr</code></td><td>Parsed; <code>async/await</code> is not implemented (<code>Z0424</code>).</td></tr>
+  <tr><td><code>expr.await</code></td><td>Await an async expression — evaluates eagerly (run-to-completion; see <a href="concurrency.html">Concurrency</a>).</td></tr>
   <tr><td><code>expr.field</code>, <code>expr[i]</code>, <code>expr(args)</code>, <code>expr.m(args)</code></td><td>Field access, indexing, calls, method calls</td></tr>
 </table>
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Builtin Functions — Zedora Docs</title>
-<meta name="description" content="Zedora builtin functions: print, println, eprint, eprintln, input, read_line, exit, panic, assert, assert_eq, len, type_name/typeof.">
+<meta name="description" content="Zedora builtin functions: print, println, eprint, eprintln, input, read_line, exit, panic, assert, assert_eq, len, type_name/typeof, spawn, join, sleep.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Builtin Functions — Zedora Docs">
 <meta property="og:description" content="Every builtin function in Zedora.">
@@ -51,6 +51,15 @@ let line = input()        // blocks for stdin</code></pre>
   <tr><td><code>len</code></td><td><code>len(x)</code></td><td>Length of strings/arrays (equivalent to <code>.len()</code>)</td></tr>
   <tr><td><code>type_name</code> / <code>typeof</code></td><td><code>type_name(v) -&gt; string</code></td><td>Runtime type name of a value (e.g. <code>"int"</code>, <code>"string"</code>)</td></tr>
 </table>
+
+<h2 id="concurrency">Concurrency</h2>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Behavior</th></tr>
+  <tr><td><code>spawn</code></td><td><code>spawn(f) -&gt; handle</code></td><td>Run function value <code>f</code> as a task; native builds use pthreads, the interpreter runs it eagerly</td></tr>
+  <tr><td><code>join</code></td><td><code>join(h) -&gt; T</code></td><td>Wait for task <code>h</code> and return its result</td></tr>
+  <tr><td><code>sleep</code></td><td><code>sleep(ms)</code></td><td>Sleep for <code>ms</code> milliseconds</td></tr>
+</table>
+<p>See <a href="../language/concurrency.html">Concurrency</a> for semantics and backend differences.</p>
 
 <h2 id="notes">Notes</h2>
 <ul>

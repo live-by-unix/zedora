@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Concurrency — Zedora Docs</title>
-<meta name="description" content="Concurrency status in Zedora: async/await is parsed but rejected, no threads or channels exist yet. What works today and what's planned.">
+<meta name="description" content="Concurrency in Zedora: async/await with eager run-to-completion semantics, spawn/join/sleep task primitives, pthreads natively vs eager execution in the interpreter.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Concurrency — Zedora Docs">
-<meta property="og:description" content="Async, await, and concurrency support status in Zedora.">
+<meta property="og:description" content="Async, await, spawn/join/sleep, and concurrency support in Zedora.">
 <meta property="og:type" content="website">
 <link rel="stylesheet" href="../assets/css/style.css">
 <link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
@@ -15,28 +15,69 @@
 <body>
 <main id="zd-content"><article>
 <h1>Concurrency</h1>
-<p class="page-desc">There is no concurrency in Zedora today. This page documents exactly what exists so you don't design around features that aren't there.</p>
+<p class="page-desc">Zedora has <code>async</code>/<code>await</code> syntax and basic task primitives: <code>spawn</code>, <code>join</code>, and <code>sleep</code>. There are no channels, actors, or locks yet.</p>
 
 <h2 id="status">Current status</h2>
 <table>
   <tr><th>Feature</th><th>Status</th></tr>
-  <tr><td><code>async</code> functions</td><td>Parsed; semantic analysis rejects with <code>Z0424: async/await is not yet implemented</code></td></tr>
-  <tr><td><code>await</code> expressions</td><td>Parsed; same rejection</td></tr>
-  <tr><td>Threads / spawn</td><td>Not implemented</td></tr>
+  <tr><td><code>async</code> functions</td><td>Implemented — bodies run eagerly (run-to-completion)</td></tr>
+  <tr><td><code>await</code> expressions</td><td>Implemented — postfix <code>expr.await</code> yields the value</td></tr>
+  <tr><td><code>spawn</code> / <code>join</code></td><td>Implemented — task handle; native builds use real pthreads</td></tr>
+  <tr><td><code>sleep(ms)</code></td><td>Implemented — sleeps the current thread/task</td></tr>
   <tr><td>Channels / actors</td><td>Not implemented</td></tr>
   <tr><td>Atomics / locks</td><td>Not implemented (<code>lock</code> is a reserved keyword only)</td></tr>
   <tr><td>SIMD / vector types</td><td>Not implemented</td></tr>
 </table>
 
+<h2 id="async">Async / await</h2>
+<p><code>async func</code> marks a function as asynchronous and postfix <code>.await</code> unwraps its result:</p>
+<pre><code>async func fetch() -&gt; int {
+    sleep(10)
+    return 42
+}
+
+func main() {
+    let v = fetch().await   // evaluates eagerly today
+    println(v)
+}</code></pre>
+<p><strong>Semantics today:</strong> there is no scheduler. <code>async</code> is accepted and <code>await</code> evaluates its operand immediately — async functions behave like ordinary functions. This is deliberate run-to-completion semantics, not a bug; a real task scheduler is on the roadmap.</p>
+
+<h2 id="tasks">spawn / join / sleep</h2>
+<p>Three builtins provide basic concurrency:</p>
+<pre><code>func work() -&gt; int {
+    sleep(10)
+    return 21
+}
+
+func main() {
+    let h = spawn(work)   // start a task, get a handle
+    let r = join(h)       // wait for it, get the return value
+    assert_eq(r * 2, 42)
+    sleep(1)              // sleep 1 millisecond
+}</code></pre>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Behavior</th></tr>
+  <tr><td><code>spawn</code></td><td><code>spawn(f) -&gt; handle</code></td><td>Runs function value <code>f</code> as a task; returns an opaque join handle</td></tr>
+  <tr><td><code>join</code></td><td><code>join(h) -&gt; T</code></td><td>Blocks until the task finishes; returns its return value</td></tr>
+  <tr><td><code>sleep</code></td><td><code>sleep(ms)</code></td><td>Sleeps for <code>ms</code> milliseconds</td></tr>
+</table>
+
+<h2 id="backends">Backend differences</h2>
+<ul>
+  <li><strong>Native builds</strong> (<code>zedora build</code>/<code>run</code>): <code>spawn</code> creates a real OS thread via pthreads (<code>zrt_spawn</code>/<code>zrt_join</code>/<code>zrt_sleep</code> in <code>runtime/zrt.c</code>). Spawned functions run concurrently.</li>
+  <li><strong>Interpreter</strong> (<code>zedora check</code>/<code>test</code>): values are reference-counted tree nodes that can't cross threads, so spawned tasks execute <em>eagerly</em> — <code>spawn</code> runs the function immediately and <code>join</code> returns its already-computed result.</li>
+</ul>
+<p><strong>Thread-safety caveat:</strong> native spawned threads share the ZVal runtime but there are no locks, atomics, or ownership rules protecting shared mutable state. Passing the same mutable structure to concurrent tasks is a data race — give each task its own data.</p>
+
 <h2 id="workarounds">What works today</h2>
 <ul>
   <li><strong>Recursion and iteration</strong> cover CPU-bound work; the native backend produces optimized machine code via LLVM.</li>
-  <li><strong>Closures</strong> give you first-class function values for callbacks and pipelines.</li>
-  <li><strong>Processes</strong> — since Zedora compiles to native executables, you can parallelize by running multiple processes and coordinating via files, sockets, or pipes using whatever OS facilities you wrap yourself (there is no stdlib networking yet).</li>
+  <li><strong>Closures</strong> give you first-class function values — <code>spawn</code> accepts them as well as plain functions.</li>
+  <li><strong>Processes</strong> — since Zedora compiles to native executables, you can parallelize by running multiple processes and coordinating via files, sockets, or pipes.</li>
 </ul>
 
 <h2 id="roadmap">Roadmap</h2>
-<p>Async/await backends and concurrency primitives are listed as in-progress in <a href="https://github.com/live-by-unix/zedora/blob/main/DEVELOPMENT_STATUS.md">DEVELOPMENT_STATUS.md</a>. No design is finalized; treat any concurrency API as speculative.</p>
+<p>A real async scheduler, channels, and synchronization primitives are still in progress — see <a href="https://github.com/live-by-unix/zedora/blob/main/DEVELOPMENT_STATUS.md">DEVELOPMENT_STATUS.md</a>.</p>
 </article></main>
 <script src="../assets/js/search-index.js"></script>
 <script src="../assets/js/highlight.js"></script>

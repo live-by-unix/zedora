@@ -53,7 +53,7 @@ let q = p.y         // copy of field value</code></pre>
 <ul>
   <li>Only <code>func</code> items are allowed inside <code>impl</code> — anything else is a parse error.</li>
   <li><code>self</code> refers to the receiver; methods are called with dot syntax: <code>p.mag()</code>.</li>
-  <li><code>impl Trait for Type</code> syntax parses for future trait impls — trait dispatch is not implemented yet.</li>
+  <li><code>impl Trait for Type</code> implements a trait for the type — see <a href="generics-traits.html#traits">Generics, Traits &amp; Classes</a> for dispatch semantics.</li>
   <li>Multiple <code>impl</code> blocks for the same type are allowed; method names must not collide ambiguously.</li>
 </ul>
 

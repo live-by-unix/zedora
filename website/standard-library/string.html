@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.string — Zedora Docs</title>
+<meta name="description" content="std.string API reference: repeat, join, reverse, pad_left, pad_right, starts_with, ends_with.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="std.string — Zedora Docs">
+<meta property="og:description" content="String utility functions in the Zedora standard library.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>std.string</h1>
+<p class="page-desc">String utility functions. Source: <code>std/string.zda</code>. Import with <code>import std.string</code> and call as <code>string.func(...)</code>.</p>
+
+<h2 id="functions">Functions</h2>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Description</th></tr>
+  <tr><td><code>repeat</code></td><td><code>repeat(s: string, n: int) -&gt; string</code></td><td>Repeat <code>s</code> <code>n</code> times (returns <code>""</code> for n ≤ 0)</td></tr>
+  <tr><td><code>join</code></td><td><code>join(parts: [string], sep: string) -&gt; string</code></td><td>Join array elements with a separator</td></tr>
+  <tr><td><code>reverse</code></td><td><code>reverse(s: string) -&gt; string</code></td><td>Reverse by characters</td></tr>
+  <tr><td><code>pad_left</code></td><td><code>pad_left(s: string, width: int, c: string) -&gt; string</code></td><td>Left-pad with char/string <code>c</code> until length ≥ width</td></tr>
+  <tr><td><code>pad_right</code></td><td><code>pad_right(s: string, width: int, c: string) -&gt; string</code></td><td>Right-pad until length ≥ width</td></tr>
+  <tr><td><code>starts_with</code></td><td><code>starts_with(s: string, prefix: string) -&gt; bool</code></td><td>Prefix test</td></tr>
+  <tr><td><code>ends_with</code></td><td><code>ends_with(s: string, suffix: string) -&gt; bool</code></td><td>Suffix test</td></tr>
+</table>
+
+<h2 id="examples">Examples</h2>
+<pre class="code" data-lang="zda"><code>import std.string
+
+func main() {
+    assert(string.repeat("ab", 3) == "ababab")
+    assert(string.reverse("zed") == "dez")
+    assert(string.starts_with("hello", "he"))
+    assert(string.ends_with("hello", "lo"))
+    println(string.join(["a", "b", "c"], "-"))   // "a-b-c"
+    println(string.pad_left("7", 3, "0"))        // "007"
+}</code></pre>
+
+<h2 id="notes">Notes</h2>
+<ul>
+  <li>These are module-level functions, distinct from the builtin <em>methods</em> on string values (<code>s.repeat(3)</code>, <code>s.contains("x")</code>, …). Both work; methods are usually more convenient.</li>
+  <li><code>pad_left</code>/<code>pad_right</code> use <code>.len()</code> for width — consistent with the string length semantics of the backend.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

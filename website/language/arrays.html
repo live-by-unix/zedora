@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrays &amp; Slicing — Zedora Docs</title>
+<meta name="description" content="Zedora arrays and tuples: literals, indexing, mutation, builtin methods, concatenation, slicing with ranges, and deep equality.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Arrays &amp; Slicing — Zedora Docs">
+<meta property="og:description" content="Array literals, methods, slicing, tuples, and equality in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Arrays &amp; Slicing</h1>
+<p class="page-desc">Dynamic arrays of any element type, tuples, and the shared slicing syntax.</p>
+
+<h2 id="arrays">Arrays</h2>
+<pre class="code" data-lang="zda"><code>let a = [1, 2, 3]            // [int]
+let s = ["a", "b"]           // [string]
+let empty: [int] = []        // annotation required for empty arrays
+var m = [[1], [2, 3]]        // nested arrays OK</code></pre>
+
+<h3 id="indexing">Indexing</h3>
+<pre class="code" data-lang="zda"><code>let first = a[0]       // element access
+a[0] = 99               // mutation requires var or mutable container
+let n = a.len()</code></pre>
+<p>Out-of-bounds access traps at runtime (<code>array index out of bounds</code>).</p>
+
+<h3 id="methods">Builtin array methods</h3>
+<table>
+  <tr><th>Method</th><th>Signature</th><th>Returns</th></tr>
+  <tr><td><code>len</code>/<code>length</code></td><td><code>a.len()</code></td><td><code>int</code></td></tr>
+  <tr><td><code>is_empty</code></td><td><code>a.is_empty()</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>push</code></td><td><code>a.push(v)</code></td><td><code>void</code> — appends (mutates)</td></tr>
+  <tr><td><code>pop</code></td><td><code>a.pop()</code></td><td>element type — removes last</td></tr>
+  <tr><td><code>first</code></td><td><code>a.first()</code></td><td><code>T?</code> (<code>Option</code>) — <code>None</code> if empty</td></tr>
+  <tr><td><code>last</code></td><td><code>a.last()</code></td><td><code>T?</code> (<code>Option</code>)</td></tr>
+  <tr><td><code>contains</code></td><td><code>a.contains(v)</code></td><td><code>bool</code> — structural membership</td></tr>
+  <tr><td><code>clear</code></td><td><code>a.clear()</code></td><td><code>void</code> — empties the array</td></tr>
+</table>
+<pre class="code" data-lang="zda"><code>let a = [1, 2, 3]
+a.push(4)                  // [1, 2, 3, 4]
+let last = a.pop()         // 4
+println(a.first())         // Some(1)
+println(a.contains(2))     // true</code></pre>
+
+<h3 id="concat">Concatenation</h3>
+<pre class="code" data-lang="zda"><code>let c = [1, 2] + [3, 4]   // [1, 2, 3, 4]</code></pre>
+
+<h2 id="slicing">Slicing</h2>
+<p>Strings, arrays, and tuples all support the same slice syntax inside index brackets:</p>
+<table>
+  <tr><th>Syntax</th><th>Meaning</th></tr>
+  <tr><td><code>s[a..b]</code></td><td>Elements <code>a</code> through <code>b-1</code></td></tr>
+  <tr><td><code>s[a..]</code></td><td>From <code>a</code> to end</td></tr>
+  <tr><td><code>s[..b]</code></td><td>Start through <code>b-1</code></td></tr>
+  <tr><td><code>s[..]</code></td><td>Full copy</td></tr>
+  <tr><td><code>s[a..=b]</code></td><td>Inclusive both ends</td></tr>
+</table>
+<ul>
+  <li><strong>Negative bounds</strong> count from the end: <code>s[-3..]</code> is the last 3 elements.</li>
+  <li>Bounds are <strong>clamped</strong> to the valid range — no panic on overflow.</li>
+  <li>Slicing a non-sliceable type produces <code>Z0418</code>.</li>
+</ul>
+<pre class="code" data-lang="zda"><code>let s = "hello world"
+assert_eq(s[0..5], "hello")
+assert_eq(s[6..], "world")
+assert_eq(s[-5..], "world")
+
+let a = [1, 2, 3, 4, 5]
+assert_eq(a[1..3], [2, 3])
+assert_eq(a[..2], [1, 2])
+assert_eq(a[2..] + a[..1], [3, 4, 5, 1])</code></pre>
+
+<h2 id="equality">Deep equality</h2>
+<p><code>==</code>/<code>!=</code> on arrays (and tuples, structs, enums) compare <strong>structurally</strong>, recursively, with a depth cap for cycles:</p>
+<pre class="code" data-lang="zda"><code>assert([1, 2] == [1, 2])
+assert([1, 2] != [1, 3])
+assert([[1], [2]] == [[1], [2]])</code></pre>
+
+<h2 id="tuples">Tuples</h2>
+<pre class="code" data-lang="zda"><code>let t = (1, "a", true)     // (int, string, bool)
+let x = t.0                    // field access by index → int
+let y = t.1                    // → string
+let (a, b, c) = t               // destructuring in patterns (match/for)</code></pre>
+<ul>
+  <li>Tuple fields are accessed with <code>.0</code>, <code>.1</code>, … — non-numeric or out-of-range indices produce <code>Z0415</code>/<code>Z0416</code>.</li>
+  <li>A single-element tuple needs a trailing comma: <code>(1,)</code>; plain <code>(1)</code> is just a parenthesized expression.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

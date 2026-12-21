@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native Executables — Zedora Docs</title>
+<meta name="description" content="What zedora build produces: native executables via LLVM IR and clang, linking with zrt.c, debug info, object files, and IR output.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Native Executables — Zedora Docs">
+<meta property="og:description" content="Compiled output: binaries, objects, and IR from the Zedora compiler.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Native Executables</h1>
+<p class="page-desc">What you get when you run <code>zedora build</code> or <code>zedora run</code>.</p>
+
+<h2 id="output">Build outputs</h2>
+<table>
+  <tr><th>Command</th><th>Produces</th></tr>
+  <tr><td><code>zedora build file.zda</code></td><td>Native executable named after the source stem (e.g. <code>main</code>) in the current directory</td></tr>
+  <tr><td><code>zedora build -o app file.zda</code></td><td>Executable named <code>app</code></td></tr>
+  <tr><td><code>zedora build --emit-object file.zda</code></td><td>Object file only (<code>clang -c</code>)</td></tr>
+  <tr><td><code>zedora emit-ir file.zda</code></td><td>LLVM IR text on stdout — no binary</td></tr>
+  <tr><td><code>zedora run file.zda</code></td><td>Temporary executable in the system temp dir, executed, then deleted</td></tr>
+</table>
+
+<h2 id="linking">How linking works</h2>
+<p>The CLI generates LLVM IR, writes it to a temporary <code>.ll</code> file, then invokes clang:</p>
+<pre class="code" data-lang="console"><code>clang &lt;tmp&gt;.ll &lt;runtime&gt;/zrt.c -o &lt;out&gt; -O&lt;n&gt; -lm [-g] [--target=&lt;triple&gt;]</code></pre>
+<ul>
+  <li><strong><code>zrt.c</code> is compiled in</strong> — every binary statically includes the Zedora runtime. There is no separate Zedora runtime library to distribute.</li>
+  <li><strong><code>-lm</code></strong> links the C math library (used by float formatting and helpers).</li>
+  <li><strong>System libraries</strong> (libc, libm, and the platform's default libs) are linked dynamically by clang as usual.</li>
+</ul>
+
+<h2 id="dependencies">Dependencies of the resulting binary</h2>
+<ul>
+  <li><strong>Dynamic:</strong> libc and libm (platform defaults). On Linux/macOS these are always present.</li>
+  <li><strong>Static:</strong> the Zedora runtime (<code>zrt.c</code>) and all Zedora code are compiled into the binary.</li>
+  <li><strong>No Zedora runtime install needed</strong> on the target machine — the binary is self-contained apart from standard system libraries.</li>
+</ul>
+
+<h2 id="debug">Debug info and optimization</h2>
+<table>
+  <tr><th>Flag</th><th>Effect</th></tr>
+  <tr><td><code>-O0</code> (default)</td><td>No optimization — fastest compile, easiest debugging</td></tr>
+  <tr><td><code>-O1</code>–<code>-O3</code></td><td>Increasing LLVM optimization; <code>-O3</code> is what <code>--release</code> selects</td></tr>
+  <tr><td><code>-g</code> / <code>--debug</code></td><td>Emit DWARF debug info via clang</td></tr>
+</table>
+<p>Optimization applies to the IR <em>and</em> the C runtime together — there is no separate Zedora-level optimizer.</p>
+
+<h2 id="size">Binary size</h2>
+<p>Binaries include the whole runtime plus your program's code. Expect sizes in the hundreds of KB to low single-digit MB depending on <code>-O</code> level and program complexity — there is no dead-code stripping configuration exposed today.</p>
+
+<h2 id="run-semantics">Run semantics</h2>
+<ul>
+  <li><code>func main()</code> is the entry point; a <code>@main</code> wrapper is generated.</li>
+  <li>If <code>main</code> declares an integer return type, its value becomes the process exit code; otherwise the process exits 0 on success.</li>
+  <li>Runtime failures (panics, out-of-bounds, division by zero, failed <code>unwrap</code>) print a message and abort with a non-zero status.</li>
+</ul>
+
+<h2 id="distribution">Distribution</h2>
+<p>Because binaries are native and self-contained (modulo system libc/libm), you can copy them anywhere the same OS/architecture runs — see <a href="platforms.html">Platforms &amp; Targets</a> and <a href="../guides/deployment.html">Deploying Binaries</a>.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

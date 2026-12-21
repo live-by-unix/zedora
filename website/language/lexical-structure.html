@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lexical Structure — Zedora Docs</title>
+<meta name="description" content="Zedora tokens: comments, identifiers, keywords, integer/float/string/char literals, string interpolation, escapes, and semicolon rules.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Lexical Structure — Zedora Docs">
+<meta property="og:description" content="Comments, literals, keywords, and tokens in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Lexical Structure</h1>
+<p class="page-desc">How Zedora source text becomes tokens: comments, identifiers, literals, keywords, and punctuation.</p>
+
+<h2 id="comments">Comments</h2>
+<table>
+  <tr><th>Form</th><th>Meaning</th></tr>
+  <tr><td><code>// text</code></td><td>Line comment</td></tr>
+  <tr><td><code>/* text */</code></td><td>Block comment (nestable)</td></tr>
+  <tr><td><code>/// text</code> and <code>//! text</code></td><td>Doc comments — attached to items and consumed by <code>zdoc</code> and <code>zedora-lsp</code></td></tr>
+</table>
+<pre class="code" data-lang="zda"><code>// a line comment
+/* a block comment
+   /* nested blocks are supported */ */
+/// Documents the function below (used by zdoc)
+func answer() -&gt; int { return 42 }</code></pre>
+
+<h2 id="identifiers">Identifiers</h2>
+<p>Identifiers match <code>[A-Za-z_][A-Za-z0-9_]*</code>; <code>$</code> is also accepted as an identifier character by the lexer. Keywords cannot be used as identifiers.</p>
+
+<h2 id="keywords">Keywords</h2>
+<p>The lexer recognizes a large keyword set. Many are reserved for future use; the table below groups them by current support. The full list is on the <a href="../reference/keywords.html">Keywords reference</a> page.</p>
+<table>
+  <tr><th>Group</th><th>Keywords</th></tr>
+  <tr><td>Core (implemented)</td><td><code>import as func fn let var const if else while for in return break continue struct enum impl class trait interface match type where true false null pub priv static new self this me mut ref defer typeof is isnot</code></td></tr>
+  <tr><td>Parsed/reserved</td><td><code>async await unsafe extern move try catch throw sizeof alignof not and andalso or orelse extends final override virtual abstract namespace region using module select case default loop do switch goto get set yield from with lock fixed checked unchecked operator partial record init del global on mod xor imp like base until</code></td></tr>
+  <tr><td>Aliases</td><td><code>fn</code> → <code>func</code>, <code>public</code> → <code>pub</code>, <code>private</code> → <code>priv</code>, <code>and</code>/<code>andalso</code> → <code>&amp;&amp;</code>, <code>or</code>/<code>orelse</code> → <code>||</code>, <code>isnot</code> → <code>!=</code>-style test, <code>me</code>/<code>this</code> → <code>self</code>-family</td></tr>
+</table>
+
+<h2 id="numbers">Numeric literals</h2>
+<ul>
+  <li>Decimal: <code>42</code>, <code>1_000_000</code></li>
+  <li>Hex: <code>0xFF</code>, binary: <code>0b1010</code>, octal: <code>0o755</code></li>
+  <li>Floats: <code>3.14</code>, <code>1e10</code>, <code>.5</code> is <em>not</em> valid — a digit must precede the point</li>
+  <li>Suffixes: <code>i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64</code> — e.g. <code>255u8</code>, <code>1.5f32</code></li>
+</ul>
+<div class="warning"><strong>Runtime note:</strong> the suffixes are recorded but the runtime performs all integer arithmetic as <code>i64</code>. See <a href="types.html">Types</a>.</div>
+
+<h2 id="strings">String literals</h2>
+<p>Strings are double-quoted. Supported escapes:</p>
+<table>
+  <tr><th>Escape</th><th>Meaning</th></tr>
+  <tr><td><code>\n \t \r \\ \"</code></td><td>newline, tab, carriage return, backslash, quote</td></tr>
+  <tr><td><code>\{</code> and <code>\}</code></td><td>literal braces (escape interpolation)</td></tr>
+  <tr><td><code>\u{XXXX}</code></td><td>Unicode code point (hex)</td></tr>
+</table>
+<p>Strings support <strong>interpolation</strong>: <code>"fib({i}) = {fib(i)}"</code> embeds arbitrary expressions inside <code>{ }</code>. See <a href="strings.html">Strings &amp; Interpolation</a>.</p>
+
+<h2 id="chars">Character literals</h2>
+<p>Single-quoted single characters: <code>'a'</code>, <code>'\n'</code>, <code>'🦀'</code>. Multi-character literals are a compile error (<code>Z0104</code>).</p>
+
+<h2 id="semicolons">Semicolons and newlines</h2>
+<p><strong>Semicolons are optional.</strong> Newlines carry no meaning to the parser; statements are separated by semicolons or simply by their own grammar. Both styles work:</p>
+<pre class="code" data-lang="zda"><code>// semicolon-free
+let x = 1
+let y = 2
+x + y
+
+// semicolons also fine
+let a = 1;
+let b = 2;
+a + b</code></pre>
+<p>The <code>zedora fmt</code> formatter normalizes indentation to 4 spaces and collapses runs of blank lines — it does not add or remove semicolons.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

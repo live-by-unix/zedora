@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editors &amp; zls — Zedora Docs</title>
+<meta name="description" content="Editor support for Zedora: the zedora-lsp language server, VS Code and Zed extensions, and LSP capabilities.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Editors &amp; zls — Zedora Docs">
+<meta property="og:description" content="Language server and editor extensions for Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Editors &amp; zls</h1>
+<p class="page-desc">Zedora ships a real language server (<code>zedora-lsp</code>, crate <code>zls</code>) plus editor extensions for VS Code and Zed.</p>
+
+<h2 id="lsp">zedora-lsp</h2>
+<p>The language server speaks LSP over stdio. Build it with <code>cargo build --release -p zls</code>; the binary is <code>zedora-lsp</code>.</p>
+<p>Implemented capabilities:</p>
+<table>
+  <tr><th>Feature</th><th>LSP method</th></tr>
+  <tr><td>Diagnostics</td><td>publishDiagnostics (from real zlex/zparse/zsem)</td></tr>
+  <tr><td>Hover</td><td>textDocument/hover</td></tr>
+  <tr><td>Completion</td><td>textDocument/completion</td></tr>
+  <tr><td>Go to definition</td><td>textDocument/definition</td></tr>
+  <tr><td>Find references</td><td>textDocument/references</td></tr>
+  <tr><td>Document symbols</td><td>textDocument/documentSymbol</td></tr>
+  <tr><td>Rename (prepare)</td><td>textDocument/prepareRename</td></tr>
+  <tr><td>Formatting</td><td>textDocument/formatting</td></tr>
+  <tr><td>Semantic tokens</td><td>textDocument/semanticTokens (basic)</td></tr>
+</table>
+<p>It uses full-document sync (<code>didOpen</code>/<code>didChange</code>/<code>didClose</code>/<code>didSave</code>) and resolves the workspace root from <code>rootUri</code>.</p>
+
+<h2 id="vscode">VS Code</h2>
+<p>An extension lives in <code>editors/vscode</code>. Install it by opening that folder in VS Code and pressing F5, or package it with <code>vsce</code>. It launches <code>zedora-lsp</code> from your build (point it at <code>target/release/zedora-lsp</code> or add it to PATH).</p>
+
+<h2 id="zed">Zed</h2>
+<p>A Zed extension lives in <code>editors/zed</code> — install via Zed's extension development workflow; it likewise wraps <code>zedora-lsp</code>.</p>
+
+<h2 id="other-editors">Other editors</h2>
+<p>Any LSP-capable editor can use <code>zedora-lsp</code> directly — configure it as a custom language server for <code>.zda</code> files. For syntax highlighting only, a TextMate/VS Code grammar can be derived from the keyword list on the <a href="../reference/keywords.html">Keywords</a> page.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

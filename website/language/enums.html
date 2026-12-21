@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enums — Zedora Docs</title>
+<meta name="description" content="Zedora enums: variant declarations with tuple or struct payloads, construction, Option/Result sentinels, and impl blocks on enums.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Enums — Zedora Docs">
+<meta property="og:description" content="Enum declarations, variants, payloads, and literals in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Enums</h1>
+<p class="page-desc">Sum types with payload-carrying variants, plus the built-in <code>Option</code> and <code>Result</code> enums.</p>
+
+<h2 id="declaration">Declaring an enum</h2>
+<pre class="code" data-lang="zda"><code>enum Shape {
+    Circle(int),
+    Rect(int, int),
+    Dot,
+}</code></pre>
+<ul>
+  <li>Variants are comma-separated; trailing comma optional.</li>
+  <li>Payload forms: <strong>tuple-style</strong> <code>Circle(int)</code> or <strong>struct-style</strong> <code>Point { x: int, y: int }</code> (the struct form is parsed and stored, though pattern ergonomics for named fields are limited).</li>
+  <li>Unit variants have no payload: <code>Dot</code>.</li>
+</ul>
+
+<h2 id="construction">Constructing values</h2>
+<pre class="code" data-lang="zda"><code>let a = Shape::Circle(7)     // qualified form
+let b = Circle(7)            // bare variant name also works
+let c = Shape::Dot           // unit variant — no parens</code></pre>
+<p>Qualified access to an unknown variant or enum produces <code>Z0421</code>/<code>Z0422</code>. A bare variant name that doesn't resolve is treated as a normal identifier.</p>
+
+<h2 id="option-result">Option and Result</h2>
+<p>Two enums are built into the language and work in both backends:</p>
+<pre class="code" data-lang="zda"><code>// Option&lt;T&gt; — Some(T) | None
+let x: int? = Some(42)
+let y: int? = None
+
+// Result&lt;T, E&gt; — Ok(T) | Err(E)
+func parse(s: string) -&gt; Result&lt;int, string&gt; {
+    if (s == "42") { return Ok(42) }
+    return Err("not a number")
+}</code></pre>
+<p><code>int?</code> is sugar for <code>Option&lt;int&gt;</code>. See <a href="error-handling.html">Error Handling</a> for <code>?</code> propagation and the unwrap helpers.</p>
+
+<h2 id="methods">Methods on enums</h2>
+<p><code>impl</code> blocks work on enum types too:</p>
+<pre class="code" data-lang="zda"><code>impl Shape {
+    fn area(self) -&gt; int {
+        return match (self) {
+            Shape::Circle(r) =&gt; 3 * r * r,
+            Shape::Rect(w, h) =&gt; w * h,
+            Shape::Dot =&gt; 0,
+        }
+    }
+}</code></pre>
+
+<h2 id="equality">Equality</h2>
+<p>Enum values compare structurally — same variant and equal payloads:</p>
+<pre class="code" data-lang="zda"><code>assert(Shape::Circle(7) == Shape::Circle(7))
+assert(Shape::Circle(7) != Shape::Dot)</code></pre>
+
+<h2 id="printing">Printing</h2>
+<p><code>println</code> renders enums readably in the VM: <code>Some(42)</code>, <code>Ok(7)</code>, <code>Err("x")</code>, and struct-style variants show their fields. Native-binary printing of arbitrary enums goes through the same <code>ZVal</code> formatter.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

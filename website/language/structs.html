@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Structs &amp; impl — Zedora Docs</title>
+<meta name="description" content="Zedora structs: declarations, literals, field access, impl blocks, methods with self, visibility modifiers, and classes.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Structs &amp; impl — Zedora Docs">
+<meta property="og:description" content="Struct declarations, literals, fields, impl blocks, and methods in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Structs &amp; impl</h1>
+<p class="page-desc">Product types with named fields, plus <code>impl</code> blocks that attach methods.</p>
+
+<h2 id="declaration">Declaring a struct</h2>
+<pre class="code" data-lang="zda"><code>struct Point {
+    x: int,
+    y: int,
+}</code></pre>
+<ul>
+  <li>Fields are <code>name: type</code> pairs separated by commas (semicolons also accepted).</li>
+  <li>Field types are required — <code>name: type</code>; omitting the type is a parse error.</li>
+  <li><code>pub</code>/<code>priv</code> before a field sets visibility (parsed; enforcement is limited today — everything is reachable).</li>
+  <li><code>class Name { ... }</code> parses into the same representation with an <code>is_class</code> flag; there are no constructors, inheritance, or virtual methods — see <a href="generics-traits.html">Generics, Traits &amp; Classes</a>.</li>
+</ul>
+
+<h2 id="literal">Constructing values</h2>
+<pre class="code" data-lang="zda"><code>let p = Point { x: 3, y: 4 }</code></pre>
+<p>Field names must exist on the struct (<code>Z0419</code>) and the struct name must resolve (<code>Z0420</code>). Positional construction via <code>new Point(3, 4)</code> is also supported — arguments are checked positionally against fields.</p>
+
+<h2 id="access">Field access and mutation</h2>
+<pre class="code" data-lang="zda"><code>println(p.x)        // 3
+p.x = 10            // field assignment
+let q = p.y         // copy of field value</code></pre>
+<p>Accessing a missing field is <code>Z0413: struct has no field</code>; accessing a field on a non-struct is <code>Z0417</code>.</p>
+
+<h2 id="impl">impl blocks</h2>
+<pre class="code" data-lang="zda"><code>impl Point {
+    /// Squared distance from the origin.
+    fn mag(self) -&gt; int {
+        return self.x * self.x + self.y * self.y
+    }
+
+    fn translate(self, dx: int, dy: int) -&gt; Point {
+        return Point { x: self.x + dx, y: self.y + dy }
+    }
+}</code></pre>
+<ul>
+  <li>Only <code>func</code> items are allowed inside <code>impl</code> — anything else is a parse error.</li>
+  <li><code>self</code> refers to the receiver; methods are called with dot syntax: <code>p.mag()</code>.</li>
+  <li><code>impl Trait for Type</code> syntax parses for future trait impls — trait dispatch is not implemented yet.</li>
+  <li>Multiple <code>impl</code> blocks for the same type are allowed; method names must not collide ambiguously.</li>
+</ul>
+
+<h2 id="methods-vs-functions">Methods vs functions</h2>
+<p>Inside a method, unqualified names resolve to locals/params first, then module scope. <code>self.field</code> is the only way to reach the receiver — there is no implicit field access.</p>
+
+<h2 id="equality">Equality</h2>
+<p>Structs compare structurally with <code>==</code>/<code>!=</code> (deep, depth-capped):</p>
+<pre class="code" data-lang="zda"><code>assert(Point { x: 1, y: 2 } == Point { x: 1, y: 2 })</code></pre>
+
+<h2 id="nested">Nested and aggregate fields</h2>
+<pre class="code" data-lang="zda"><code>struct Rect {
+    top_left: Point,
+    size: (int, int),
+    tags: [string],
+}
+
+let r = Rect {
+    top_left: Point { x: 0, y: 0 },
+    size: (10, 20),
+    tags: ["a", "b"],
+}
+println(r.top_left.x)     // nested field access</code></pre>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

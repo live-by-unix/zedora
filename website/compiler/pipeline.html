@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compilation Pipeline — Zedora Docs</title>
+<meta name="description" content="Stage-by-stage: lexing, parsing, semantic analysis and module resolution, typing, IR generation, and linking in the Zedora compiler.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Compilation Pipeline — Zedora Docs">
+<meta property="og:description" content="How the Zedora compiler processes a source file.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Compilation Pipeline</h1>
+<p class="page-desc">What happens between <code>zedora build main.zda</code> and a native executable.</p>
+
+<h2 id="stage1">Stage 1 — Lexing (zlex)</h2>
+<p>The lexer (<code>crates/zlex</code>) converts source text into a token stream:</p>
+<ul>
+  <li>Skips whitespace and handles <code>//</code>, nested <code>/* */</code>, and <code>///</code>/<code>//!</code> doc comments.</li>
+  <li>Recognizes all keywords (including reserved future keywords), identifiers, numeric literals with radix prefixes and type suffixes, string literals with escapes and <code>{}</code> interpolation markers, char literals, lifetimes, and the full operator set.</li>
+  <li>Produces <code>Token { kind, span, line }</code> records plus a <code>Diagnostics</code> list.</li>
+</ul>
+<p>Errors: <code>Z0101</code> unterminated block comment, <code>Z0102</code> bad escape, <code>Z0103</code> unterminated string, <code>Z0104</code> invalid char literal, <code>Z0106</code> unexpected character.</p>
+
+<h2 id="stage2">Stage 2 — Parsing (zparse)</h2>
+<p>The parser (<code>crates/zparse</code>) is a recursive-descent parser with a Pratt expression parser:</p>
+<ul>
+  <li><strong>Top level:</strong> collects items — <code>func/fn</code>, <code>struct</code>, <code>class</code>, <code>enum</code>, <code>trait</code>/<code>interface</code>, <code>impl</code>, <code>type</code>, <code>const</code>, <code>module</code>, <code>import</code> — with <code>pub</code>/<code>priv</code> visibility and doc comments.</li>
+  <li><strong>Expressions:</strong> precedence-climbing over the full operator table (see <a href="../language/operators.html#precedence">Operators</a>), plus postfix calls/indexing/field access/<code>?</code>/<code>as</code>/<code>await</code>, prefix unary, ranges, closures, <code>if</code>/<code>match</code> expressions, literals, struct/enum constructors, and <code>typeof</code>/<code>sizeof</code>/<code>new</code>.</li>
+  <li><strong>Recovery:</strong> on error it emits a diagnostic and skips to the next boundary rather than aborting — you typically see several parse errors at once.</li>
+</ul>
+<p>Errors: <code>Z0201</code> expected-token, <code>Z0202</code> general parse error.</p>
+
+<h2 id="stage3">Stage 3 — Semantic analysis (zsem)</h2>
+<p><code>zsem::compile</code> takes the AST and produces a <code>TProgram</code> (fully typed). It:</p>
+<ol>
+  <li><strong>Loads modules</strong> — resolves <code>import</code> paths against the project dir and stdlib root, recursively parsing dependencies (<code>Z0301</code>/<code>Z0302</code>/<code>Z0303</code>).</li>
+  <li><strong>Builds registries</strong> — functions, structs, enums, traits with field/variant tables.</li>
+  <li><strong>Type-checks bodies</strong> — scope resolution, identifier lookup, operator validity, call arity/types, field/method lookup, pattern typing, return-type checks.</li>
+  <li><strong>Desugars builtins</strong> — <code>print/println/len/assert/…</code> and method calls on primitives become <code>TExprKind::Builtin("bm.*"/"bc.*")</code> nodes; closures become synthetic functions with captured environments.</li>
+</ol>
+<p>Errors: the <code>Z04xx</code> family — see the <a href="../diagnostics/index.html">Diagnostics Index</a>.</p>
+
+<h2 id="stage4">Stage 4 — Backend</h2>
+<p><strong>Native path:</strong> <code>zgen::compile_ir(&amp;prog)</code> emits a complete LLVM IR module as text. The CLI writes it to a temp <code>.ll</code> file and invokes:</p>
+<pre class="code" data-lang="console"><code>clang &lt;file&gt;.ll runtime/zrt.c -o &lt;out&gt; -O&lt;0-3&gt; -lm [-g] [--target=&lt;triple&gt;]</code></pre>
+<p><code>runtime/zrt.c</code> supplies every runtime helper the IR declares (<code>zrt_*</code> functions). See <a href="llvm-backend.html">LLVM Backend</a>.</p>
+<p><strong>Check/test path:</strong> <code>zvm::Vm</code> interprets the same <code>TProgram</code> — no IR, no clang.</p>
+
+<h2 id="incrementality">What's NOT in the pipeline</h2>
+<ul>
+  <li>No incremental compilation — every build re-parses all reachable modules.</li>
+  <li>No separate optimization pipeline in the compiler itself; optimization is delegated to LLVM/clang via <code>-O</code>.</li>
+  <li>No bytecode/cache artifacts — <code>zedora clean</code> only removes stray <code>.ll/.bc/.o</code> and build dirs.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

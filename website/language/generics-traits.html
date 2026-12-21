@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generics, Traits &amp; Classes — Zedora Docs</title>
+<meta name="description" content="Honest status of Zedora generics, traits, interfaces, classes, and where clauses: what parses, what type-checks, and what the backends support.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Generics, Traits &amp; Classes — Zedora Docs">
+<meta property="og:description" content="Implementation status of advanced type-system features in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Generics, Traits &amp; Classes</h1>
+<p class="page-desc">This page documents the <em>actual</em> state of Zedora's advanced type-system features. Much of the syntax exists; backend support is incomplete. Nothing here should be treated as production-ready.</p>
+
+<h2 id="generics">Generics</h2>
+<p>Generic syntax parses on functions, structs, enums, traits, and impls:</p>
+<pre class="code" data-lang="zda"><code>struct Pair&lt;T&gt; {
+    first: T,
+    second: T,
+}
+
+func identity&lt;T&gt;(x: T) -&gt; T {
+    return x
+}</code></pre>
+<p><strong>Status:</strong> partial. The parser accepts <code>Name&lt;T&gt;</code> type references and type-parameter lists, and the semantic analyzer has partial generic handling (<code>Type::Param</code>). However, <strong>monomorphization is not implemented</strong> — generic functions and types are not specialized per type argument in either backend. In practice, prefer concrete types today.</p>
+
+<h2 id="traits">Traits and interfaces</h2>
+<pre class="code" data-lang="zda"><code>trait Drawable {
+    func draw(self)
+    func area(self) -&gt; int
+}
+
+interface Named {
+    func name(self) -&gt; string
+}</code></pre>
+<p><strong>Status:</strong> declarations parse (including <code>interface</code> as an alias and supertrait syntax after <code>:</code>, which is skipped). <code>impl Drawable for Shape { ... }</code> blocks parse. <strong>Trait dispatch is not implemented</strong> — there is no vtable or static dispatch through trait bounds in the backends.</p>
+
+<h2 id="classes">Classes</h2>
+<pre class="code" data-lang="zda"><code>class Widget {
+    title: string,
+    count: int,
+}</code></pre>
+<p><strong>Status:</strong> <code>class</code> parses into the same AST node as <code>struct</code> with an <code>is_class</code> flag. Construction, field access, and <code>impl</code> methods work identically to structs. There are <strong>no</strong> constructors, destructors, inheritance (<code>extends</code> is reserved but unimplemented), or virtual dispatch.</p>
+
+<h2 id="where">Where clauses</h2>
+<p><code>where</code> clauses parse after declarations (<code>func f&lt;T&gt;(x: T) -&gt; T where T: Clone { ... }</code>) but constraints are not enforced.</p>
+
+<h2 id="what-works-today">What to use instead</h2>
+<table>
+  <tr><th>Want</th><th>Use today</th></tr>
+  <tr><td>Generic container</td><td>Concrete arrays <code>[T]</code> per element type, or <code>dyn</code></td></tr>
+  <tr><td>Polymorphism</td><td>Enums with payload variants + <code>match</code></td></tr>
+  <tr><td>Shared behavior</td><td>Duplicate the function or use a higher-order function parameter</td></tr>
+  <tr><td>Optional value</td><td><code>Option&lt;T&gt;</code> / <code>T?</code></td></tr>
+  <tr><td>Fallible operation</td><td><code>Result&lt;T, E&gt;</code> + <code>?</code></td></tr>
+</table>
+
+<div class="warning"><strong>Do not build on these yet.</strong> Code using generics, traits, or classes may parse and partially type-check, but behavior in native binaries is undefined. Track <a href="https://github.com/live-by-unix/zedora/blob/main/DEVELOPMENT_STATUS.md">DEVELOPMENT_STATUS.md</a> for updates.</div>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

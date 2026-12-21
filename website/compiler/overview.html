@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compiler Overview — Zedora Docs</title>
+<meta name="description" content="The Zedora compiler: workspace crates, the two backends (LLVM AOT and tree-walking VM), and how a .zda file becomes a native executable.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Compiler Overview — Zedora Docs">
+<meta property="og:description" content="Architecture of the Zedora compiler.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Compiler Overview</h1>
+<p class="page-desc">Zedora's compiler is a Rust workspace of focused crates plus a C runtime. It has <strong>two backends</strong> sharing one front end.</p>
+
+<h2 id="crates">Workspace crates</h2>
+<table>
+  <tr><th>Crate</th><th>Role</th></tr>
+  <tr><td><code>zdiag</code></td><td>Diagnostics engine: spans, source map, severity, rendered snippets with codes</td></tr>
+  <tr><td><code>zlex</code></td><td>Lexer: tokens, keywords, literals, comments, doc comments, escapes</td></tr>
+  <tr><td><code>zast</code></td><td>AST definitions: items, statements, expressions, patterns, types</td></tr>
+  <tr><td><code>zparse</code></td><td>Recursive-descent + Pratt parser with error recovery</td></tr>
+  <tr><td><code>zsem</code></td><td>Semantic analysis: module loading, symbol tables, scoping, type checking, builtin dispatch</td></tr>
+  <tr><td><code>zgen</code></td><td>LLVM IR backend — emits textual IR for the whole typed program</td></tr>
+  <tr><td><code>zvm</code></td><td>Tree-walking interpreter over the typed AST (powers <code>check</code>/<code>test</code>)</td></tr>
+  <tr><td><code>zrt</code></td><td>Rust constants shared with codegen (type tags, runtime names)</td></tr>
+  <tr><td><code>src/</code> (<code>zedora</code>)</td><td>CLI: new/build/run/check/test/clean/fmt/emit-ir</td></tr>
+  <tr><td><code>runtime/</code></td><td><code>zrt.c</code>/<code>zrt.h</code> — C runtime linked into every native binary</td></tr>
+  <tr><td><code>std/</code></td><td>Standard library written in Zedora (<code>math</code>, <code>string</code>, <code>convert</code>)</td></tr>
+</table>
+
+<h2 id="backends">Two backends</h2>
+<table>
+  <tr><th>Backend</th><th>Used by</th><th>Output</th></tr>
+  <tr><td><strong>zgen → LLVM IR → clang</strong></td><td><code>zedora build</code>, <code>zedora run</code></td><td>Native executable (or <code>.o</code> with <code>--emit-object</code>, IR with <code>emit-ir</code>)</td></tr>
+  <tr><td><strong>zvm interpreter</strong></td><td><code>zedora check</code>, <code>zedora test</code></td><td>In-process execution for fast checks and tests</td></tr>
+</table>
+<p>Both consume the same typed AST (<code>TProgram</code>) produced by <code>zsem::compile</code>, so semantics are consistent between interpreted and native execution.</p>
+
+<h2 id="flow">End-to-end flow</h2>
+<pre class="code" data-lang="console"><code>main.zda
+   │
+   ├─ zlex    → tokens (+ Z01xx diagnostics)
+   ├─ zparse  → AST   (+ Z02xx diagnostics)
+   ├─ zsem    → typed AST / TProgram (+ Z03xx/Z04xx diagnostics)
+   │
+   ├─ zgen    → LLVM IR text ──► written to temp .ll
+   │                              │
+   │                              ▼
+   │                    clang .ll + runtime/zrt.c -lm -O&lt;n&gt; [-g] [--target=...]
+   │                              │
+   │                              ▼
+   │                         native executable
+   │
+   └─ zvm     → interpret TProgram (check/test paths)</code></pre>
+
+<h2 id="design">Design notes</h2>
+<ul>
+  <li><strong>Uniform value representation.</strong> Every runtime value is a 16-byte tagged <code>ZVal</code> (<code>{i64 tag|pad, i64 payload}</code>), matching the C ABI. This keeps codegen simple and makes aggregates uniform — at the cost of per-value boxing.</li>
+  <li><strong>Runtime in C.</strong> All allocation, arithmetic promotion, string/array helpers, IO, and panics live in <code>runtime/zrt.c</code> so the LLVM backend stays small and the VM mirrors the same semantics.</li>
+  <li><strong>Closures via trampolines.</strong> Closure values are function pointers plus a hidden environment argument; calls go through generated trampolines.</li>
+  <li><strong>Diagnostics are first-class.</strong> Errors carry stable codes (<code>Z0101</code>–<code>Z0445</code>), spans, labels, and suggestions; rendered output looks like rustc's.</li>
+</ul>
+
+<h2 id="next">Dig deeper</h2>
+<ul>
+  <li><a href="pipeline.html">Compilation Pipeline</a> — each stage in detail</li>
+  <li><a href="llvm-backend.html">LLVM Backend</a> — IR generation and the C runtime</li>
+  <li><a href="../binaries/executables.html">Native Executables</a> — what you get after linking</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

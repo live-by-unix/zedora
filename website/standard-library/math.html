@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.math — Zedora Docs</title>
+<meta name="description" content="std.math API reference: abs, min, max, clamp, sign, gcd, lcm, is_even, is_odd, sum, product, average, factorial, power.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="std.math — Zedora Docs">
+<meta property="og:description" content="Integer math functions in the Zedora standard library.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>std.math</h1>
+<p class="page-desc">Integer math utilities. Source: <code>std/math.zda</code>. Import with <code>import std.math</code> and call as <code>math.func(...)</code>.</p>
+
+<h2 id="functions">Functions</h2>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Description</th></tr>
+  <tr><td><code>abs</code></td><td><code>abs(x: int) -&gt; int</code></td><td>Absolute value</td></tr>
+  <tr><td><code>min</code></td><td><code>min(a: int, b: int) -&gt; int</code></td><td>Smaller of two integers</td></tr>
+  <tr><td><code>max</code></td><td><code>max(a: int, b: int) -&gt; int</code></td><td>Larger of two integers</td></tr>
+  <tr><td><code>clamp</code></td><td><code>clamp(x: int, lo: int, hi: int) -&gt; int</code></td><td>Clamp <code>x</code> into <code>[lo, hi]</code></td></tr>
+  <tr><td><code>sign</code></td><td><code>sign(x: int) -&gt; int</code></td><td>-1, 0, or 1</td></tr>
+  <tr><td><code>gcd</code></td><td><code>gcd(a: int, b: int) -&gt; int</code></td><td>Greatest common divisor (Euclid)</td></tr>
+  <tr><td><code>lcm</code></td><td><code>lcm(a: int, b: int) -&gt; int</code></td><td>Least common multiple; returns 0 if either input is 0</td></tr>
+  <tr><td><code>is_even</code></td><td><code>is_even(x: int) -&gt; bool</code></td><td>Whether <code>x</code> is even</td></tr>
+  <tr><td><code>is_odd</code></td><td><code>is_odd(x: int) -&gt; bool</code></td><td>Whether <code>x</code> is odd</td></tr>
+  <tr><td><code>sum</code></td><td><code>sum(arr: [int]) -&gt; int</code></td><td>Sum of an int array</td></tr>
+  <tr><td><code>product</code></td><td><code>product(arr: [int]) -&gt; int</code></td><td>Product of an int array</td></tr>
+  <tr><td><code>average</code></td><td><code>average(arr: [int]) -&gt; int</code></td><td>Integer-division average; returns 0 for empty arrays</td></tr>
+  <tr><td><code>factorial</code></td><td><code>factorial(n: int) -&gt; int</code></td><td>Iterative factorial</td></tr>
+  <tr><td><code>power</code></td><td><code>power(x: int, n: int) -&gt; int</code></td><td><code>x^n</code> for non-negative <code>n</code> (exponentiation by squaring)</td></tr>
+</table>
+
+<h2 id="examples">Examples</h2>
+<pre class="code" data-lang="zda"><code>import std.math
+
+func main() {
+    println(math.gcd(48, 18))        // 6
+    println(math.lcm(4, 6))          // 12
+    println(math.factorial(5))       // 120
+    println(math.power(2, 10))       // 1024
+    println(math.clamp(9, 0, 5))     // 5
+    println(math.sum([1, 2, 3, 4]))  // 10
+}</code></pre>
+
+<h2 id="notes">Notes</h2>
+<ul>
+  <li>All functions operate on <code>int</code> (i64) — there are no float overloads.</li>
+  <li><code>factorial</code>/<code>power</code> overflow silently wraps like normal i64 arithmetic — no checked math yet.</li>
+  <li><code>lcm</code> returns 0 when either argument is 0 (avoids division by zero).</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

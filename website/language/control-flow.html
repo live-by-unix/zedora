@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control Flow — Zedora Docs</title>
+<meta name="description" content="Zedora control flow: if/else expressions, while loops, for-in loops over arrays/strings/ranges, loop, break, continue, defer, and match statements.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Control Flow — Zedora Docs">
+<meta property="og:description" content="if, while, for, loop, break/continue, defer, and match in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Control Flow</h1>
+<p class="page-desc">Conditionals, loops, and pattern matching. Note the syntax rules: <code>if</code>, <code>while</code>, and <code>match</code> require parentheses around the condition; <code>for x in iter</code> does not.</p>
+
+<h2 id="if">if / else if / else</h2>
+<pre class="code" data-lang="zda"><code>if (score &gt;= 90) {
+    println("A")
+} else if (score &gt;= 80) {
+    println("B")
+} else {
+    println("C")
+}</code></pre>
+<p>The condition must be <code>bool</code> (<code>Z0441</code> otherwise). Single-statement bodies still need braces — there is no dangling-else ambiguity because braces are mandatory.</p>
+<p><code>if</code> is also an <strong>expression</strong>:</p>
+<pre class="code" data-lang="zda"><code>let label = if (ok) { "yes" } else { "no" }</code></pre>
+
+<h2 id="while">while</h2>
+<pre class="code" data-lang="zda"><code>var i = 0
+while (i &lt; 10) {
+    println(i)
+    i += 1
+}</code></pre>
+
+<h2 id="for">for … in</h2>
+<p>Iterates arrays, strings (yielding chars), and ranges:</p>
+<pre class="code" data-lang="zda"><code>for x in [1, 2, 3] { println(x) }
+for c in "hey" { println(c) }
+for i in 0..10 { println(i) }        // 0..9 — end exclusive
+for i in 0..=10 { println(i) }       // 0..10 — end inclusive</code></pre>
+<div class="note">Range expressions produce an iterable; <code>a..b</code> excludes <code>b</code>, <code>a..=b</code> includes it. Negative and open bounds in slices are separate — see <a href="arrays.html">Arrays &amp; Slicing</a>.</div>
+<p><code>continue</code> inside <code>for</code> still advances the iterator correctly in both backends.</p>
+
+<h2 id="loop">loop</h2>
+<p>An infinite loop; exit with <code>break</code>:</p>
+<pre class="code" data-lang="zda"><code>var n = 0
+loop {
+    n += 1
+    if (n &gt;= 5) { break }
+}
+// n == 5</code></pre>
+
+<h2 id="break-continue">break / continue</h2>
+<p>Work inside <code>while</code>, <code>for</code>, and <code>loop</code>. Using them outside a loop is a compile error: <code>Z0404</code> (<code>break</code>) / <code>Z0405</code> (<code>continue</code>).</p>
+
+<h2 id="defer">defer</h2>
+<p><code>defer expr</code> schedules an expression to run when the enclosing scope exits — useful for cleanup:</p>
+<pre class="code" data-lang="zda"><code>func work() {
+    defer println("cleanup")
+    println("body")
+}
+// prints "body" then "cleanup"</code></pre>
+
+<h2 id="match">match</h2>
+<p><code>match (expr) { Pattern =&gt; body, ... }</code> selects an arm by pattern. Arms are expressions or blocks; a trailing comma is conventional.</p>
+<pre class="code" data-lang="zda"><code>let r = match (shape) {
+    Shape::Circle(radius) =&gt; "circle",
+    Shape::Rect(w, h) =&gt; "rect",
+    Shape::Dot =&gt; "dot",
+}</code></pre>
+<p>Exhaustiveness is <strong>not</strong> enforced by the checker — a non-matching value falls through to a runtime panic/default. See <a href="pattern-matching.html">Pattern Matching</a> for the full pattern grammar.</p>
+
+<h2 id="blocks">Blocks as expressions</h2>
+<p>A brace block is an expression that evaluates to its last statement's value (or <code>void</code>):</p>
+<pre class="code" data-lang="zda"><code>let n = {
+    let a = 3
+    let b = 4
+    a * b          // block evaluates to 12
+}</code></pre>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

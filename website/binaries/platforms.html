@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platforms &amp; Targets — Zedora Docs</title>
+<meta name="description" content="Supported platforms and cross-compilation in Zedora: host targets, --target triples, and what the LLVM/clang toolchain makes possible.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Platforms &amp; Targets — Zedora Docs">
+<meta property="og:description" content="Target platforms and cross-compilation for Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Platforms &amp; Targets</h1>
+<p class="page-desc">What Zedora can compile for, and how <code>--target</code> works.</p>
+
+<h2 id="host">Host compilation</h2>
+<p>Zedora compiles for the machine it runs on by default — whatever clang supports on that host. The compiler itself builds and runs on:</p>
+<ul>
+  <li>Linux (x86_64, aarch64)</li>
+  <li>macOS (Apple Silicon and Intel)</li>
+  <li>Windows (via clang/LLVM — CI builds the workspace on <code>windows-latest</code>)</li>
+</ul>
+<p>CI runs the full workspace build on Ubuntu, macOS, and Windows.</p>
+
+<h2 id="target-flag">The --target flag</h2>
+<p><code>zedora build --target &lt;triple&gt;</code> passes <code>--target=&lt;triple&gt;</code> straight through to clang:</p>
+<pre class="code" data-lang="console"><code>zedora build --target aarch64-unknown-linux-gnu -o app_arm64</code></pre>
+<p>This is a <strong>clang passthrough</strong>, not a Zedora-level cross-compilation system:</p>
+<ul>
+  <li>The LLVM IR is target-independent, so IR generation needs no changes.</li>
+  <li>clang handles the actual cross-compile — you need a clang installation with the appropriate target support and, for linking, the target's system libraries/SDK.</li>
+  <li><code>runtime/zrt.c</code> is compiled as part of the same clang invocation, so it cross-compiles too.</li>
+</ul>
+
+<h2 id="caveats">Caveats</h2>
+<ul>
+  <li>Cross-linking requires the target sysroot or a suitable linker setup — Zedora does not bundle one.</li>
+  <li><code>zedora run</code> executes the produced binary, so it only makes sense for the host target.</li>
+  <li>There is no built-in target list or validation; invalid triples fail inside clang with its own diagnostics.</li>
+  <li><code>--emit-object</code> + <code>--target</code> is the most portable cross-compile path: produce the object, link it with your own toolchain.</li>
+</ul>
+
+<h2 id="verification">Verifying a binary's target</h2>
+<pre class="code" data-lang="console"><code>file ./myapp          # shows architecture/OS
+./myapp --version      # if your program supports it</code></pre>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

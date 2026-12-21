@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standard Library — Zedora Docs</title>
+<meta name="description" content="Zedora's standard library: std.math, std.string, and std.convert — modules written in Zedora itself, plus builtin functions and methods.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Standard Library — Zedora Docs">
+<meta property="og:description" content="std.math, std.string, std.convert, and builtins.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Standard Library</h1>
+<p class="page-desc">Zedora ships three modules under <code>std/</code>, written in Zedora itself. Import them with dotted paths.</p>
+
+<h2 id="modules">Modules</h2>
+<table>
+  <tr><th>Module</th><th>Import</th><th>Page</th></tr>
+  <tr><td><code>std.math</code></td><td><code>import std.math</code></td><td><a href="math.html">std.math reference</a></td></tr>
+  <tr><td><code>std.string</code></td><td><code>import std.string</code></td><td><a href="string.html">std.string reference</a></td></tr>
+  <tr><td><code>std.convert</code></td><td><code>import std.convert</code></td><td><a href="convert.html">std.convert reference</a></td></tr>
+</table>
+
+<h2 id="usage">Usage</h2>
+<pre class="code" data-lang="zda"><code>import std.math
+import std.string as str
+
+func main() {
+    println(math.factorial(5))        // 120
+    println(str.reverse("zedora"))    // "arodez"
+}</code></pre>
+
+<h2 id="beyond">Beyond the stdlib</h2>
+<p>The language also has <strong>builtin functions</strong> and <strong>methods</strong> that need no import — see:</p>
+<ul>
+  <li><a href="../reference/builtins.html">Builtin Functions</a> — <code>print</code>, <code>assert</code>, <code>len</code>, <code>input</code>, …</li>
+  <li><a href="../reference/methods.html">Builtin Methods</a> — <code>.len()</code>, <code>.push()</code>, <code>.contains()</code>, <code>.to_upper()</code>, …</li>
+</ul>
+
+<h2 id="growing">Growing the library</h2>
+<p>The stdlib is intentionally small (three modules). Third-party packages are managed by <a href="../guides/zpm.html">zpm</a>; you can also drop additional <code>.zda</code> files next to your sources and import them as sibling modules.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

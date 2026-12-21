@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strings &amp; Interpolation — Zedora Docs</title>
+<meta name="description" content="Zedora strings: literals, escapes, interpolation, indexing, slicing, concatenation, repetition, and all builtin string methods.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Strings &amp; Interpolation — Zedora Docs">
+<meta property="og:description" content="String literals, interpolation, methods, and operations in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Strings &amp; Interpolation</h1>
+<p class="page-desc">UTF-8 strings with first-class interpolation, indexing, slicing, and a rich set of builtin methods.</p>
+
+<h2 id="literals">Literals and escapes</h2>
+<pre class="code" data-lang="zda"><code>let a = "hello"
+let b = "line one\nline two"
+let c = "quote: \" brace: \{"
+let d = "unicode: A"</code></pre>
+<p>See <a href="lexical-structure.html#strings">Lexical Structure</a> for the complete escape table.</p>
+
+<h2 id="interpolation">Interpolation</h2>
+<p>Any expression can be embedded in a string literal with <code>{expr}</code>:</p>
+<pre class="code" data-lang="zda"><code>let name = "zedora"
+let n = 42
+println("Hello, {name}!")        // Hello, zedora!
+println("n + 1 = {n + 1}")        // n + 1 = 43
+println("fib(5) = {fib(5)}")      // calls allowed</code></pre>
+<p>To print literal braces, escape them: <code>"\{not interpolated\}"</code>.</p>
+
+<h2 id="ops">String operations</h2>
+<table>
+  <tr><th>Operation</th><th>Example</th><th>Result</th></tr>
+  <tr><td>Concatenation</td><td><code>"a" + "b"</code></td><td><code>"ab"</code></td></tr>
+  <tr><td>Repetition</td><td><code>"ab" * 3</code>, <code>2 * "xy"</code></td><td><code>"ababab"</code>, <code>"xyxy"</code></td></tr>
+  <tr><td>Indexing</td><td><code>s[0]</code></td><td><code>char</code> at position (char-based in VM, byte-based in native backend — identical for ASCII)</td></tr>
+  <tr><td>Slicing</td><td><code>s[0..5]</code>, <code>s[6..]</code>, <code>s[..5]</code>, <code>s[..]</code>, <code>s[0..=4]</code></td><td>substring; negative bounds count from end, bounds clamp</td></tr>
+  <tr><td>Length</td><td><code>s.len()</code> or <code>s.length()</code></td><td><code>int</code></td></tr>
+  <tr><td>Equality</td><td><code>s1 == s2</code></td><td>content comparison</td></tr>
+</table>
+
+<h2 id="methods">Builtin string methods</h2>
+<table>
+  <tr><th>Method</th><th>Signature</th><th>Returns</th></tr>
+  <tr><td><code>len</code>/<code>length</code></td><td><code>s.len()</code></td><td><code>int</code></td></tr>
+  <tr><td><code>is_empty</code></td><td><code>s.is_empty()</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>contains</code></td><td><code>s.contains(sub)</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>starts_with</code></td><td><code>s.starts_with(p)</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>ends_with</code></td><td><code>s.ends_with(p)</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>to_upper</code></td><td><code>s.to_upper()</code></td><td><code>string</code></td></tr>
+  <tr><td><code>to_lower</code></td><td><code>s.to_lower()</code></td><td><code>string</code></td></tr>
+  <tr><td><code>trim</code></td><td><code>s.trim()</code></td><td><code>string</code></td></tr>
+  <tr><td><code>repeat</code></td><td><code>s.repeat(n)</code></td><td><code>string</code></td></tr>
+  <tr><td><code>to_string</code>/<code>str</code>/<code>stringify</code></td><td><code>s.to_string()</code></td><td><code>string</code> (works on every type, not just strings)</td></tr>
+</table>
+<pre class="code" data-lang="zda"><code>let s = "  Hello World  "
+println(s.trim())                    // "Hello World"
+println(s.to_lower().contains("hello"))   // true
+println("ab".repeat(3))              // "ababab"
+println((42).to_string())            // "42"
+println([1, 2].to_string())          // "[1, 2]"</code></pre>
+
+<h2 id="chars">Char methods</h2>
+<p>Single-quoted <code>char</code> values have their own method set (dispatched separately from string methods):</p>
+<table>
+  <tr><th>Method</th><th>Returns</th></tr>
+  <tr><td><code>to_upper()</code> / <code>to_lower()</code></td><td><code>char</code></td></tr>
+  <tr><td><code>is_digit()</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>is_alpha()</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>is_alnum()</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>is_whitespace()</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>is_upper()</code> / <code>is_lower()</code></td><td><code>bool</code></td></tr>
+  <tr><td><code>to_string()</code></td><td><code>string</code></td></tr>
+</table>
+<pre class="code" data-lang="zda"><code>assert('a'.to_upper() == 'A')
+assert('5'.is_digit())
+assert(!'5'.is_alpha())
+assert(' '.is_whitespace())</code></pre>
+
+<div class="warning"><strong>Known limitation:</strong> string indexing/slicing is byte-based in the native backend and char-based in the VM. They agree for ASCII; non-ASCII text may slice differently between <code>zedora run</code> (VM-backed paths) and native binaries. Treat slicing as ASCII-safe today.</div>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

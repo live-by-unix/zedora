@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Structure — Zedora Docs</title>
+<meta name="description" content="How a Zedora project is laid out: Zedora.toml manifest, src/main.zda entry point, tests directory, and how the CLI discovers source files.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Project Structure — Zedora Docs">
+<meta property="og:description" content="Zedora.toml, src/, tests/, and source file discovery.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Project Structure</h1>
+<p class="page-desc">What <code>zedora new</code> creates and how the CLI finds your code.</p>
+
+<h2 id="layout">Standard layout</h2>
+<pre class="code" data-lang="console"><code>MyApp/
+├── Zedora.toml       # package manifest (name, version, dependencies)
+├── src/
+│   └── main.zda      # entry point — compiled by default
+├── tests/            # .zda files run by `zedora test`
+└── (build artifacts: .ll/.o files are cleaned by `zedora clean`)</code></pre>
+
+<h2 id="manifest">Zedora.toml</h2>
+<p>The manifest is a TOML file. <code>zedora new</code> generates:</p>
+<pre class="code" data-lang="console"><code>[package]
+name = "MyApp"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause"
+
+[dependencies]</code></pre>
+<p><code>zpm</code> extends this format with dependency tables — see <a href="../guides/zpm.html">Using zpm</a>.</p>
+
+<h2 id="discovery">Source file discovery</h2>
+<p>When you run <code>zedora build</code>, <code>run</code>, <code>check</code>, or <code>emit-ir</code> without a file argument, the CLI picks the first match in this order:</p>
+<ol>
+  <li>A <code>.zda</code> file passed explicitly on the command line.</li>
+  <li>If <code>Zedora.toml</code> exists in the current directory: <code>src/main.zda</code>, then <code>main.zda</code>, then <code>src/lib.zda</code>.</li>
+  <li>A bare <code>main.zda</code> in the current directory.</li>
+</ol>
+<p>You can always bypass discovery by passing a path: <code>zedora run src/main.zda</code> or <code>zedora check ../other/file.zda</code>.</p>
+
+<h2 id="modules">Modules and imports</h2>
+<p>Every <code>.zda</code> file is a module named after its file stem. Sibling files import each other by dotted path:</p>
+<pre class="code" data-lang="zda"><code>// src/math.zda  → module "math"
+pub func max(a: int, b: int) -&gt; int {
+    if (a &gt; b) { return a }
+    return b
+}</code></pre>
+<pre class="code" data-lang="zda"><code>// src/main.zda
+import math
+
+func main() {
+    println(math.max(3, 7))
+}</code></pre>
+<p>See <a href="../language/modules.html">Modules &amp; Imports</a> for the full resolution rules, including <code>std.*</code>.</p>
+
+<h2 id="tests">The tests/ directory</h2>
+<p><code>zedora test [dir]</code> recursively collects every <code>.zda</code> file under the directory (default: <code>tests/</code>), compiles each through the semantic pipeline, and runs <code>main()</code> in the tree-walking VM. A test passes when it compiles cleanly and <code>main</code> exits with code 0 without a runtime error. Convention: name files <code>*.test.zda</code> and use <code>assert</code>/<code>assert_eq</code>.</p>
+
+<h2 id="artifacts">Build artifacts</h2>
+<ul>
+  <li><code>zedora run</code> writes its binary to a temporary file and deletes it afterwards.</li>
+  <li><code>zedora build</code> writes the executable (or <code>.o</code> with <code>--emit-object</code>) to the current directory, named after the source file stem unless <code>-o</code> is given.</li>
+  <li>Intermediate <code>.ll</code> files are written to the system temp dir and removed after linking.</li>
+  <li><code>zedora clean</code> removes <code>build/</code>, <code>dist/</code>, <code>target-zedora/</code>, and stray <code>.ll</code>/<code>.bc</code>/<code>.o</code> files in the current directory.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

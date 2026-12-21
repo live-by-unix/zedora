@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pattern Matching — Zedora Docs</title>
+<meta name="description" content="Zedora match expressions and patterns: wildcards, literals, bindings, tuples, structs, enum variants, or-patterns, and ranges.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Pattern Matching — Zedora Docs">
+<meta property="og:description" content="match expressions and the full pattern grammar in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Pattern Matching</h1>
+<p class="page-desc">The <code>match</code> expression and every pattern form the parser and checker support.</p>
+
+<h2 id="syntax">Syntax</h2>
+<pre class="code" data-lang="zda"><code>let result = match (value) {
+    Pattern1 =&gt; expr,
+    Pattern2 =&gt; {
+        // block body
+        expr
+    },
+    _ =&gt; default_value,
+}</code></pre>
+<ul>
+  <li><code>match (expr)</code> requires parentheses around the scrutinee.</li>
+  <li>Arms use <code>=&gt;</code>; bodies are expressions or blocks.</li>
+  <li><code>match</code> is an expression — it evaluates to the matched arm's value.</li>
+  <li>Exhaustiveness is <strong>not</strong> enforced; unmatched values hit a runtime fallback.</li>
+</ul>
+
+<h2 id="patterns">Pattern forms</h2>
+<table>
+  <tr><th>Pattern</th><th>Example</th><th>Binds</th></tr>
+  <tr><td>Wildcard</td><td><code>_</code></td><td>—</td></tr>
+  <tr><td>Literal</td><td><code>0</code>, <code>"hi"</code>, <code>true</code></td><td>—</td></tr>
+  <tr><td>Binding</td><td><code>x</code>, <code>name</code></td><td>the value (irrefutable)</td></tr>
+  <tr><td>Tuple</td><td><code>(a, b)</code></td><td>element-wise</td></tr>
+  <tr><td>Struct</td><td><code>Point { x, y }</code></td><td>named fields</td></tr>
+  <tr><td>Enum variant</td><td><code>Shape::Circle(r)</code></td><td>payload fields</td></tr>
+  <tr><td>Bare variant</td><td><code>Some(v)</code>, <code>Ok(x)</code>, <code>Err(e)</code>, <code>None</code></td><td>payload or nothing</td></tr>
+  <tr><td>Or-pattern</td><td><code>A | B</code></td><td>shared bindings</td></tr>
+  <tr><td>Range</td><td><code>0..10</code>, <code>1..=5</code></td><td>—</td></tr>
+</table>
+
+<h2 id="examples">Examples</h2>
+<pre class="code" data-lang="zda"><code>// enum payloads
+describe = match (shape) {
+    Shape::Circle(r) =&gt; "circle of " + r.to_string(),
+    Shape::Rect(w, h) =&gt; "rect",
+    Shape::Dot =&gt; "dot",
+}
+
+// Option / Result
+match (opt) {
+    Some(v) =&gt; println("got {v}"),
+    None =&gt; println("nothing"),
+}
+
+match (res) {
+    Ok(v) =&gt; v,
+    Err(e) =&gt; 0,
+}
+
+// literals and ranges
+match (n) {
+    0 =&gt; "zero",
+    1..=10 =&gt; "small",
+    _ =&gt; "big",
+}
+
+// or-patterns (groundwork — simple cases)
+match (c) {
+    'a' | 'e' | 'i' | 'o' | 'u' =&gt; "vowel",
+    _ =&gt; "consonant",
+}</code></pre>
+
+<h2 id="destructuring">Destructuring in for loops</h2>
+<p>Patterns also appear as <code>for</code> targets and in nested positions. A tuple pattern binds each element:</p>
+<pre class="code" data-lang="zda"><code>for (k, v) in pairs { println("{k}={v}") }</code></pre>
+
+<div class="note"><strong>Limitations:</strong> exhaustiveness checking is not implemented, guard expressions (<code>if</code> clauses on arms) are not part of the grammar, and struct-style enum variants have limited pattern support. Match arms that bind different names across or-pattern alternatives may not type-check cleanly — keep or-patterns symmetric.</div>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

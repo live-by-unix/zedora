@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Types — Zedora Docs</title>
+<meta name="description" content="Zedora's type system: primitive types, integer and float widths, bool, char, string, arrays, tuples, Option, Result, function types, and dyn.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Types — Zedora Docs">
+<meta property="og:description" content="Primitive, composite, and special types in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Types</h1>
+<p class="page-desc">Zedora is statically typed with type inference. This page covers every type the compiler recognizes.</p>
+
+<h2 id="primitives">Primitive types</h2>
+<table>
+  <tr><th>Type</th><th>Syntax</th><th>Runtime</th><th>Notes</th></tr>
+  <tr><td><code>bool</code></td><td><code>true</code>, <code>false</code></td><td>i64 0/1</td><td>Only two values; truthiness is explicit</td></tr>
+  <tr><td><code>char</code></td><td><code>'a'</code></td><td>32-bit code point</td><td>Methods: <code>to_upper</code>, <code>is_digit</code>, …</td></tr>
+  <tr><td><code>string</code></td><td><code>"text"</code></td><td>UTF-8 heap string</td><td>Interpolation, slicing, methods</td></tr>
+  <tr><td><code>int</code></td><td><code>42</code></td><td>i64</td><td>Default integer type</td></tr>
+  <tr><td><code>i8</code>–<code>i128</code></td><td><code>5i8</code></td><td>i64</td><td>Parsed and annotated; arithmetic is i64</td></tr>
+  <tr><td><code>u8</code>–<code>u128</code></td><td><code>5u32</code></td><td>i64</td><td>Same caveat as signed widths</td></tr>
+  <tr><td><code>float</code></td><td><code>1.5f32</code></td><td>f64</td><td>32-bit float suffix accepted</td></tr>
+  <tr><td><code>double</code></td><td><code>1.5</code></td><td>f64</td><td>Default floating-point type</td></tr>
+  <tr><td><code>void</code></td><td><code>void</code></td><td>unit</td><td>Return type of side-effecting functions; also inferred for empty returns</td></tr>
+  <tr><td><code>dyn</code></td><td><code>dyn</code></td><td>any value</td><td>Dynamic escape hatch; skips type checks (<code>Z0440</code> is suppressed when either side is <code>dyn</code>)</td></tr>
+  <tr><td><code>null</code></td><td><code>null</code></td><td>sentinel</td><td>Literal of the null type</td></tr>
+</table>
+
+<h2 id="numeric">Numeric promotion</h2>
+<p>Binary arithmetic promotes operands: if either side is <code>double</code> the result is <code>double</code>; else if either is <code>float</code>, the result is <code>float</code>; mixed integer widths promote to <code>int</code>. Division by zero traps at runtime in both the VM and native binaries.</p>
+
+<h2 id="composite">Composite types</h2>
+<table>
+  <tr><th>Type</th><th>Syntax</th><th>Example</th></tr>
+  <tr><td>Array</td><td><code>[T]</code></td><td><code>let a: [int] = [1, 2, 3]</code></td></tr>
+  <tr><td>Tuple</td><td><code>(T, U, …)</code></td><td><code>let p = (1, "a")</code> → <code>(int, string)</code></td></tr>
+  <tr><td>Option</td><td><code>T?</code> or <code>Option&lt;T&gt;</code></td><td><code>let x: int? = Some(3)</code></td></tr>
+  <tr><td>Result</td><td><code>Result&lt;T, E&gt;</code></td><td><code>func f() -&gt; Result&lt;int, string&gt;</code></td></tr>
+  <tr><td>Function</td><td><code>fn(A, B) -&gt; R</code></td><td><code>let f: fn(int) -&gt; int = |x| x * 2</code></td></tr>
+  <tr><td>Struct</td><td>user-defined</td><td><code>Point { x: int, y: int }</code></td></tr>
+  <tr><td>Enum</td><td>user-defined</td><td><code>enum Shape { Circle(int) }</code></td></tr>
+  <tr><td>Reference</td><td><code>&amp;T</code></td><td>Parsed; limited backend support</td></tr>
+</table>
+
+<h2 id="annotations">Type annotations and inference</h2>
+<p>Annotations are optional almost everywhere — the semantic analyzer infers types from literals and expressions:</p>
+<pre class="code" data-lang="zda"><code>let a = 1              // int
+let b: double = 2.5    // explicit
+var s = "hi"           // string
+func add(x: int, y: int) -&gt; int { return x + y }</code></pre>
+<div class="note">When inference fails — e.g. an empty array literal <code>[]</code> or <code>null</code> with no other constraint — the compiler emits <code>Z0401: cannot infer type</code>. Add an annotation.</div>
+
+<h2 id="casts">Casts</h2>
+<p>Use <code>as</code> to convert between numeric types and to stringify values:</p>
+<pre class="code" data-lang="zda"><code>let i = 65 as int
+let c = 65 as char
+let d = 3 as double
+let s = 42 as string</code></pre>
+<p>Not every conversion is meaningful; the checker validates operand compatibility but runtime conversion coverage is limited — prefer explicit constructors/methods like <code>.to_string()</code>.</p>
+
+<h2 id="typeof">typeof</h2>
+<p><code>typeof(expr)</code> is parsed and returns the static type name in contexts that support it. Combined with the builtin <code>type_name(value)</code>/<code>typeof(value)</code> function you can inspect runtime type names:</p>
+<pre class="code" data-lang="zda"><code>let v = 42
+println(type_name(v))   // "int"</code></pre>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

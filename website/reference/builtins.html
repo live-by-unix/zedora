@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Builtin Functions — Zedora Docs</title>
+<meta name="description" content="Zedora builtin functions: print, println, eprint, eprintln, input, read_line, exit, panic, assert, assert_eq, len, type_name/typeof.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Builtin Functions — Zedora Docs">
+<meta property="og:description" content="Every builtin function in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Builtin Functions</h1>
+<p class="page-desc">Functions available everywhere without imports. Verified against <code>zsem::builtin_name</code> and both backends.</p>
+
+<h2 id="io">Output &amp; input</h2>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Behavior</th></tr>
+  <tr><td><code>print</code></td><td><code>print(...args)</code></td><td>Print args to stdout, no trailing newline</td></tr>
+  <tr><td><code>println</code></td><td><code>println(...args)</code></td><td>Print args to stdout + newline; multiple args are space-separated</td></tr>
+  <tr><td><code>eprint</code></td><td><code>eprint(...args)</code></td><td>Print to stderr, no newline</td></tr>
+  <tr><td><code>eprintln</code></td><td><code>eprintln(...args)</code></td><td>Print to stderr + newline</td></tr>
+  <tr><td><code>input</code> / <code>read_line</code></td><td><code>input() -&gt; string</code></td><td>Read one line from stdin (aliases; trailing newline handling per runtime)</td></tr>
+</table>
+<pre class="code" data-lang="zda"><code>print("a", 1, true)     // "a 1 true" — no newline
+println("done")
+let line = input()        // blocks for stdin</code></pre>
+
+<h2 id="program">Program control</h2>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Behavior</th></tr>
+  <tr><td><code>exit</code></td><td><code>exit(code)</code></td><td>Terminate with integer exit code</td></tr>
+  <tr><td><code>panic</code></td><td><code>panic(msg)</code> / <code>panic()</code></td><td>Abort; message is stringified (default message if omitted)</td></tr>
+</table>
+
+<h2 id="assert">Assertions</h2>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Behavior</th></tr>
+  <tr><td><code>assert</code></td><td><code>assert(cond)</code></td><td>Panics if <code>cond</code> is false</td></tr>
+  <tr><td><code>assert_eq</code></td><td><code>assert_eq(a, b)</code></td><td>Panics if <code>a != b</code> using deep structural equality</td></tr>
+</table>
+<p>These are the workhorses of <a href="../guides/testing.html">tests</a>.</p>
+
+<h2 id="inspect">Inspection</h2>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Behavior</th></tr>
+  <tr><td><code>len</code></td><td><code>len(x)</code></td><td>Length of strings/arrays (equivalent to <code>.len()</code>)</td></tr>
+  <tr><td><code>type_name</code> / <code>typeof</code></td><td><code>type_name(v) -&gt; string</code></td><td>Runtime type name of a value (e.g. <code>"int"</code>, <code>"string"</code>)</td></tr>
+</table>
+
+<h2 id="notes">Notes</h2>
+<ul>
+  <li>Builtins are dispatched by name during semantic analysis — user-defined functions with these names shadow or conflict depending on resolution order; avoid redefining them.</li>
+  <li><code>print</code> family accepts any number of arguments of any type; values are formatted like <code>println</code>.</li>
+  <li>For method-style equivalents (<code>s.len()</code>, <code>a.push(v)</code>), see <a href="methods.html">Builtin Methods</a>.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

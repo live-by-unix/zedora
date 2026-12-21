@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory Model — Zedora Docs</title>
+<meta name="description" content="Zedora's current memory model: no ownership or borrow checking, tagged ZVal runtime representation, value semantics, and what this means for your code.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Memory Model — Zedora Docs">
+<meta property="og:description" content="Ownership, borrows, and runtime representation in current Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Memory Model</h1>
+<p class="page-desc">The honest answer: Zedora does <strong>not</strong> have ownership or borrow checking yet. This page explains what that means concretely.</p>
+
+<h2 id="no-ownership">No ownership/borrow checking</h2>
+<p>The compiler performs <strong>no move analysis, no borrow checking, and no lifetime tracking</strong>. There is no equivalent of Rust's ownership rules. Values are managed by the runtime:</p>
+<ul>
+  <li><strong>Tree-walking VM</strong> (<code>zedora check</code>/<code>test</code>, interpreter paths): values are Rust-side <code>Rc&lt;RefCell&gt;</code> structures with reference counting.</li>
+  <li><strong>Native backend</strong>: every value is a 16-byte tagged union (<code>ZVal = { i64 tag|pad, i64 payload }</code>) matching the C ABI; heap objects are allocated by the C runtime (<code>runtime/zrt.c</code>).</li>
+</ul>
+<p>Practical consequences:</p>
+<ul>
+  <li>You can alias mutable data freely — there are no compile-time aliasing errors.</li>
+  <li>Closures capture by value-snapshot (see <a href="functions.html#captures">closures</a>), so the classic capture problem is sidestepped rather than solved by borrows.</li>
+  <li>Memory reclamation is runtime-managed; there is no deterministic <code>drop</code>.</li>
+</ul>
+
+<h2 id="zval">The ZVal representation</h2>
+<p>All values crossing function boundaries — in both backends — use a uniform tagged representation:</p>
+<pre class="code" data-lang="console"><code>ZVal = { i64 tag, i64 payload }</code></pre>
+<ul>
+  <li><code>tag</code> identifies the kind (int, float, bool, char, string, array, struct, enum, function, …).</li>
+  <li><code>payload</code> holds the value or a pointer to heap data.</li>
+  <li>Structs/enums/tuples/arrays/strings/functions are heap-allocated; small values are immediate.</li>
+</ul>
+<p>This uniform representation is why generics "just work" at runtime — a <code>[T]</code> doesn't need monomorphized layout — but it also means there is no static layout specialization yet.</p>
+
+<h2 id="references">References and pointers</h2>
+<p><code>&amp;T</code> reference types, <code>*</code> dereference, and <code>ref</code>/<code>mut</code> parameter modifiers <strong>parse</strong> but have limited backend support. Do not rely on pointer semantics today; pass values directly.</p>
+
+<h2 id="implications">What this means for you</h2>
+<table>
+  <tr><th>Concern</th><th>Current behavior</th></tr>
+  <tr><td>Memory leaks</td><td>Runtime-managed; long-running programs should be profiled</td></tr>
+  <tr><td>Aliasing bugs</td><td>Possible — no borrow checker to catch them</td></tr>
+  <tr><td>Deep recursion</td><td>May exhaust the native stack; prefer iteration for deep recursion</td></tr>
+  <tr><td>C interop</td><td><code>extern</code> parses but is not implemented</td></tr>
+</table>
+
+<div class="note">Ownership and borrow checking are on the roadmap (see <a href="../status.html">Development Status</a>). Until then, write code as if values have copy/GC semantics and avoid depending on move semantics.</div>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

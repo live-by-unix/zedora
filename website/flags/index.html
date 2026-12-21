@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compiler Flags — Zedora Docs</title>
+<meta name="description" content="Complete reference for zedora build/run flags: -o/--output, -O/--opt, --release, -g/--debug, --emit-object, --target — exact syntax and defaults.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Compiler Flags — Zedora Docs">
+<meta property="og:description" content="Every flag accepted by zedora build and zedora run.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Compiler Flags</h1>
+<p class="page-desc">The complete, verified flag set for <code>zedora build</code> and <code>zedora run</code>. There are no other flags — anything unrecognized is treated as a positional argument (and therefore as a potential source path).</p>
+
+<h2 id="output">Output</h2>
+<table>
+  <tr><th>Flag</th><th>Syntax</th><th>Default</th><th>Effect</th></tr>
+  <tr><td><code>-o</code>, <code>--output</code></td><td><code>-o NAME</code> / <code>--output NAME</code></td><td>source file stem</td><td>Output file name. With <code>--emit-object</code> it's the <code>.o</code> name; otherwise the executable name. For <code>run</code> it's overridden by a temp file internally.</td></tr>
+</table>
+
+<h2 id="optimization">Optimization</h2>
+<table>
+  <tr><th>Flag</th><th>Syntax</th><th>Default</th><th>Effect</th></tr>
+  <tr><td><code>-O</code>, <code>--opt</code></td><td><code>-O N</code> / <code>--opt N</code></td><td><code>0</code></td><td>Optimization level 0–3, passed to clang as <code>-O&lt;N&gt;</code>. Values above 3 are clamped to 3; non-numeric parses as 0.</td></tr>
+  <tr><td><code>-O&lt;N&gt;</code></td><td><code>-O0</code> … <code>-O3</code> (joined form)</td><td>—</td><td>Same as <code>-O N</code>; e.g. <code>-O2</code></td></tr>
+  <tr><td><code>--release</code></td><td>—</td><td>—</td><td>Equivalent to <code>-O3</code></td></tr>
+</table>
+<div class="note">The usage text advertises "-O0..-O3" for build/run — all four levels work. There is no <code>-Os</code>/<code>-Oz</code>.</div>
+
+<h2 id="debug">Debugging</h2>
+<table>
+  <tr><th>Flag</th><th>Syntax</th><th>Effect</th></tr>
+  <tr><td><code>-g</code>, <code>--debug</code></td><td>flag</td><td>Passes <code>-g</code> to clang — DWARF debug info in the binary</td></tr>
+</table>
+
+<h2 id="object">Object emission</h2>
+<table>
+  <tr><th>Flag</th><th>Syntax</th><th>Effect</th></tr>
+  <tr><td><code>--emit-object</code></td><td>flag</td><td>Runs <code>clang -c</code> — produces only the object file, no link step. Combine with <code>-o</code> to name it and <code>--target</code> for cross-compiles.</td></tr>
+</table>
+
+<h2 id="target">Target</h2>
+<table>
+  <tr><th>Flag</th><th>Syntax</th><th>Effect</th></tr>
+  <tr><td><code>--target</code></td><td><code>--target TRIPLE</code></td><td>Passes <code>--target=TRIPLE</code> to clang — any LLVM target triple clang supports (e.g. <code>aarch64-unknown-linux-gnu</code>). Passthrough only; see <a href="../binaries/platforms.html">Platforms &amp; Targets</a>.</td></tr>
+</table>
+
+<h2 id="examples">Examples</h2>
+<pre class="code" data-lang="console"><code>zedora build                    # debug-ish default: -O0, no -g
+zedora build -O2 -g main.zda     # optimized + debug info
+zedora build --release -o app    # same as -O3
+zedora build --emit-object -o app.o main.zda
+zedora build --target wasm32-unknown-unknown main.zda   # if clang supports it
+zedora run -O3 main.zda          # flags work with run too</code></pre>
+
+<h2 id="not-flags">Flags that do NOT exist</h2>
+<p>Verified against the argument parser — these are <strong>not</strong> supported:</p>
+<ul>
+  <li><code>-O1</code> spelled as a separate arg is fine, but there are no <code>-Os</code>/<code>-Oz</code>/<code>-Ofast</code>.</li>
+  <li>No <code>--target=&lt;triple&gt;</code> equals-form parsing — use the space-separated form (clang receives the joined form automatically).</li>
+  <li>No warning flags (<code>-W*</code>), no <code>--emit-llvm-bc</code>, no <code>--crate-type</code>, no config-file flags.</li>
+  <li>Unrecognized <code>-x</code> arguments are treated as positional (source paths), not errors.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

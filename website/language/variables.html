@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variables &amp; Bindings — Zedora Docs</title>
+<meta name="description" content="let, var, and const declarations in Zedora: mutability, type annotations, inference, assignment, and compound assignment operators.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Variables &amp; Bindings — Zedora Docs">
+<meta property="og:description" content="let, var, const, and assignment in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Variables &amp; Bindings</h1>
+<p class="page-desc"><code>let</code> for immutable bindings, <code>var</code> for mutable ones, <code>const</code> for module-level constants.</p>
+
+<h2 id="let-var">let vs var</h2>
+<table>
+  <tr><th>Keyword</th><th>Mutability</th><th>Typical use</th></tr>
+  <tr><td><code>let</code></td><td>Immutable binding</td><td>Default choice; values that don't change</td></tr>
+  <tr><td><code>var</code></td><td>Mutable binding</td><td>Counters, accumulators, anything reassigned</td></tr>
+</table>
+<pre class="code" data-lang="zda"><code>let name = "zedora"     // cannot be reassigned
+var count = 0            // can be reassigned
+count = count + 1        // ok
+// name = "x"            // compile error: assignment to immutable</code></pre>
+
+<h2 id="declarations">Declaration forms</h2>
+<pre class="code" data-lang="zda"><code>let x = 1                    // inferred type
+let y: int = 2               // annotated
+var s: string = "hi"         // mutable + annotated
+var z: double = 0.0
+const PI = 3.14               // top-level constant (see below)</code></pre>
+<p>Type annotations are optional; when present they must match the initializer's type (<code>Z0440</code> on mismatch).</p>
+
+<h2 id="const">Top-level const</h2>
+<p><code>const</code> declares a module-level constant:</p>
+<pre class="code" data-lang="zda"><code>const PI = 3.14
+const MAX_RETRIES: int = 5
+const GREETING = "hello"</code></pre>
+<p><code>const mut</code> is accepted by the parser (<code>const mut x = ...</code>) but offers no additional semantics today.</p>
+
+<h2 id="assignment">Assignment and compound operators</h2>
+<pre class="code" data-lang="zda"><code>x = 10          // plain assignment
+x += 5           // x = x + 5
+x -= 2
+x *= 3
+x /= 4
+x %= 2</code></pre>
+<p>Compound assignment is right-associative like plain assignment and works on any numeric (or string/array for <code>+</code>) operand pair.</p>
+
+<h2 id="scope">Scope</h2>
+<ul>
+  <li>Bindings are scoped to the block they appear in (<code>{ }</code>).</li>
+  <li>Inner blocks can shadow outer names; shadowing is allowed.</li>
+  <li><code>for</code> loop variables and <code>match</code> bindings are scoped to their construct.</li>
+  <li>Function parameters are local to the function body.</li>
+  <li>Referencing a name before its declaration or outside its scope produces <code>Z0410: undefined identifier</code>.</li>
+</ul>
+<pre class="code" data-lang="zda"><code>let x = 1
+{
+    let x = 2      // shadows outer x
+    println(x)     // 2
+}
+println(x)         // 1</code></pre>
+
+<h2 id="inference-limits">Inference limits</h2>
+<p>The analyzer needs enough information to pick a type. These fail with <code>Z0401</code>:</p>
+<pre class="code" data-lang="zda"><code>let a = []        // error: cannot infer element type — write [int] or push later via annotation
+let b = null      // error: cannot infer — annotate with Option&lt;T&gt;</code></pre>
+<p>Fix by annotating:</p>
+<pre class="code" data-lang="zda"><code>let a: [int] = []
+let b: int? = null</code></pre>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

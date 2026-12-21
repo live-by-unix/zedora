@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building from Source — Zedora Docs</title>
+<meta name="description" content="Build the Zedora compiler and all workspace tools from source: prerequisites, cargo build, and verifying each binary.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Building from Source — Zedora Docs">
+<meta property="og:description" content="Compile the Zedora toolchain with cargo.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Building from Source</h1>
+<p class="page-desc">Zedora has no binary releases — you build the toolchain yourself. This is also the way to hack on the compiler.</p>
+
+<h2 id="prereqs">Prerequisites</h2>
+<ul>
+  <li><strong>Rust stable</strong> — <code>rustup</code> recommended; the workspace uses edition 2021.</li>
+  <li><strong>clang + LLVM</strong> — needed at <em>runtime</em> of the compiler (to link Zedora programs) and for some build scripts. Install via your package manager or Xcode CLT.</li>
+  <li><strong>git</strong> — to clone.</li>
+</ul>
+
+<h2 id="build">Build</h2>
+<pre class="code" data-lang="console"><code>git clone https://github.com/live-by-unix/zedora
+cd zedora
+cargo build --release        # all workspace members</code></pre>
+<p>For development, <code>cargo build</code> (debug) is faster to compile; binaries land in <code>target/debug/</code>.</p>
+
+<h2 id="binaries">The binaries</h2>
+<table>
+  <tr><th>Binary</th><th>Crate</th><th>What it does</th></tr>
+  <tr><td><code>zedora</code></td><td><code>src/</code></td><td>Compiler CLI (new/build/run/check/test/fmt/emit-ir)</td></tr>
+  <tr><td><code>zpm</code></td><td><code>zpm/</code></td><td>Package manager</td></tr>
+  <tr><td><code>zdoc</code></td><td><code>zdoc/</code></td><td>API doc generator</td></tr>
+  <tr><td><code>zedora-lsp</code></td><td><code>zls/</code></td><td>Language server</td></tr>
+</table>
+<p>Build a single tool with <code>cargo build -p zpm</code>, <code>-p zdoc</code>, or <code>-p zls</code>.</p>
+
+<h2 id="verify">Smoke test</h2>
+<pre class="code" data-lang="console"><code>./target/release/zedora run examples/fibonacci.zda | head -3
+./target/release/zedora test tests
+./target/release/zpm version
+./target/release/zdoc --stdout examples/server.zda | head -5</code></pre>
+<p>These mirror the CI smoke tests in <code>.github/workflows/ci.yml</code>.</p>
+
+<h2 id="layout">Repository layout</h2>
+<pre class="code" data-lang="console"><code>crates/z*        compiler crates (zdiag zlex zast zparse zsem zvm zgen zrt)
+src/              zedora CLI
+runtime/          zrt.c / zrt.h — C runtime linked into binaries
+std/              standard library (.zda)
+zpm/ zdoc/ zls/   companion tools
+tests/ examples/  test programs and samples
+editors/          VS Code + Zed extensions
+docs/             language specification (source of truth)
+website/          this documentation</code></pre>
+
+<h2 id="dev">Developing</h2>
+<ul>
+  <li><code>cargo fmt --all</code> and <code>cargo clippy --workspace --all-targets</code> are the CI gates.</li>
+  <li><code>docs/language-spec.md</code> is the canonical syntax reference — keep it in sync with parser changes.</li>
+  <li><code>DEVELOPMENT_STATUS.md</code> tracks verified features and known limitations.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

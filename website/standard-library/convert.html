@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std.convert — Zedora Docs</title>
+<meta name="description" content="std.convert API reference: to_string and parse_int conversion helpers.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="std.convert — Zedora Docs">
+<meta property="og:description" content="Value conversion helpers in the Zedora standard library.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>std.convert</h1>
+<p class="page-desc">Value conversion helpers. Source: <code>std/convert.zda</code>. Import with <code>import std.convert</code>.</p>
+
+<h2 id="functions">Functions</h2>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Description</th></tr>
+  <tr><td><code>to_string</code></td><td><code>to_string(x: dyn) -&gt; string</code></td><td>Render any value via string interpolation (<code>"{x}"</code>)</td></tr>
+  <tr><td><code>parse_int</code></td><td><code>parse_int(s: string) -&gt; int</code></td><td>Parse a decimal integer; returns <strong>0</strong> on invalid input (including overflow-free simple parse)</td></tr>
+</table>
+
+<h2 id="examples">Examples</h2>
+<pre class="code" data-lang="zda"><code>import std.convert
+
+func main() {
+    println(convert.to_string(42))       // "42"
+    println(convert.to_string([1, 2]))   // "[1, 2]"
+    println(convert.parse_int("123"))    // 123
+    println(convert.parse_int("-45"))    // -45
+    println(convert.parse_int("abc"))    // 0 — invalid input
+}</code></pre>
+
+<h2 id="notes">Notes and limitations</h2>
+<ul>
+  <li><code>parse_int</code> accepts an optional leading <code>-</code> and digits only; any other character returns 0. There is no <code>Result</code>-returning parse and no float parsing yet.</li>
+  <li><code>to_string</code> delegates to interpolation, so its output matches <code>println</code>'s formatting for the same value.</li>
+  <li>For most types you don't need this module: every value supports <code>.to_string()</code>/<code>.str()</code>/<code>.stringify()</code> methods directly.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

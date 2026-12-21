@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keywords — Zedora Docs</title>
+<meta name="description" content="Complete Zedora keyword list: implemented keywords, reserved keywords for future use, and alias keywords.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Keywords — Zedora Docs">
+<meta property="og:description" content="Every keyword the Zedora lexer recognizes.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Keywords</h1>
+<p class="page-desc">Every keyword token the lexer (<code>crates/zlex</code>) recognizes, grouped by current support level.</p>
+
+<h2 id="implemented">Implemented keywords</h2>
+<table>
+  <tr><th>Keyword</th><th>Use</th></tr>
+  <tr><td><code>import</code></td><td>Module import</td></tr>
+  <tr><td><code>as</code></td><td>Import alias; cast operator <code>expr as T</code></td></tr>
+  <tr><td><code>func</code> / <code>fn</code></td><td>Function declaration</td></tr>
+  <tr><td><code>let</code></td><td>Immutable binding</td></tr>
+  <tr><td><code>var</code></td><td>Mutable binding</td></tr>
+  <tr><td><code>const</code></td><td>Module-level constant</td></tr>
+  <tr><td><code>if</code> / <code>else</code></td><td>Conditional</td></tr>
+  <tr><td><code>while</code></td><td>Conditional loop</td></tr>
+  <tr><td><code>for</code> / <code>in</code></td><td>Iteration</td></tr>
+  <tr><td><code>return</code></td><td>Return from function</td></tr>
+  <tr><td><code>break</code> / <code>continue</code></td><td>Loop control</td></tr>
+  <tr><td><code>loop</code></td><td>Infinite loop</td></tr>
+  <tr><td><code>struct</code></td><td>Struct declaration</td></tr>
+  <tr><td><code>enum</code></td><td>Enum declaration</td></tr>
+  <tr><td><code>impl</code></td><td>Method/trait impl block</td></tr>
+  <tr><td><code>class</code></td><td>Class declaration (struct-equivalent today)</td></tr>
+  <tr><td><code>trait</code> / <code>interface</code></td><td>Trait declaration (parsed; dispatch unimplemented)</td></tr>
+  <tr><td><code>match</code></td><td>Pattern matching</td></tr>
+  <tr><td><code>type</code></td><td>Type alias</td></tr>
+  <tr><td><code>where</code></td><td>Where clause (parsed; not enforced)</td></tr>
+  <tr><td><code>true</code> / <code>false</code></td><td>Boolean literals</td></tr>
+  <tr><td><code>null</code></td><td>Null literal</td></tr>
+  <tr><td><code>pub</code> / <code>public</code></td><td>Public visibility</td></tr>
+  <tr><td><code>priv</code> / <code>private</code></td><td>Private visibility</td></tr>
+  <tr><td><code>static</code></td><td>Static modifier (parsed)</td></tr>
+  <tr><td><code>new</code></td><td>Constructor expression <code>new T(args)</code></td></tr>
+  <tr><td><code>self</code></td><td>Method receiver</td></tr>
+  <tr><td><code>this</code> / <code>me</code></td><td>Aliases for self-family</td></tr>
+  <tr><td><code>mut</code></td><td>Mutable parameter modifier (parsed)</td></tr>
+  <tr><td><code>ref</code></td><td>Reference parameter modifier (parsed)</td></tr>
+  <tr><td><code>defer</code></td><td>Deferred execution on scope exit</td></tr>
+  <tr><td><code>typeof</code></td><td><code>typeof(expr)</code> type name</td></tr>
+  <tr><td><code>sizeof</code></td><td><code>sizeof(T)</code></td></tr>
+  <tr><td><code>alignof</code></td><td>Reserved for layout queries</td></tr>
+  <tr><td><code>is</code> / <code>isnot</code></td><td>Type test operators</td></tr>
+  <tr><td><code>and</code> / <code>andalso</code></td><td>Alias for <code>&amp;&amp;</code></td></tr>
+  <tr><td><code>or</code> / <code>orelse</code></td><td>Alias for <code>||</code></td></tr>
+  <tr><td><code>not</code></td><td>Alias for <code>!</code></td></tr>
+</table>
+
+<h2 id="reserved">Reserved keywords (parsed, limited support)</h2>
+<p>These lex as keywords and may appear in the grammar, but their semantics are not implemented:</p>
+<table>
+  <tr><th>Keyword(s)</th><th>Intended use</th></tr>
+  <tr><td><code>async</code> / <code>await</code></td><td>Async functions — rejected with <code>Z0424</code></td></tr>
+  <tr><td><code>unsafe</code> / <code>extern</code></td><td>Unsafe blocks / extern declarations</td></tr>
+  <tr><td><code>move</code></td><td>Move semantics (future ownership)</td></tr>
+  <tr><td><code>try</code> / <code>catch</code> / <code>throw</code></td><td>Exception handling</td></tr>
+  <tr><td><code>extends</code> / <code>final</code> / <code>override</code> / <code>virtual</code> / <code>abstract</code></td><td>Inheritance</td></tr>
+  <tr><td><code>namespace</code> / <code>region</code> / <code>using</code> / <code>module</code></td><td>Namespacing</td></tr>
+  <tr><td><code>select</code> / <code>case</code> / <code>default</code> / <code>switch</code> / <code>do</code> / <code>goto</code></td><td>Alternative control flow</td></tr>
+  <tr><td><code>get</code> / <code>set</code> / <code>yield</code> / <code>from</code> / <code>with</code></td><td>Properties, generators, context managers</td></tr>
+  <tr><td><code>lock</code> / <code>fixed</code> / <code>checked</code> / <code>unchecked</code></td><td>Synchronization, pinned memory, arithmetic checks</td></tr>
+  <tr><td><code>operator</code> / <code>partial</code> / <code>record</code> / <code>init</code> / <code>del</code> / <code>global</code></td><td>Operator overloading, records, explicit init, globals</td></tr>
+  <tr><td><code>on</code> / <code>mod</code> / <code>xor</code> / <code>imp</code> / <code>like</code> / <code>base</code> / <code>until</code></td><td>Miscellaneous reserved words</td></tr>
+</table>
+
+<h2 id="rules">Rules</h2>
+<ul>
+  <li>Keywords are case-sensitive and cannot be used as identifiers.</li>
+  <li>Contextual/soft keywords that aren't in the table (e.g. most builtin names like <code>print</code>) are ordinary identifiers.</li>
+  <li>Because the reserved set is large, avoid naming variables <code>move</code>, <code>lock</code>, <code>yield</code>, etc. — they will become keywords in future versions.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

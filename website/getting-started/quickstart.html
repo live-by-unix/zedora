@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quickstart — Zedora Docs</title>
+<meta name="description" content="Create a Zedora project, write and run your first program, build a native executable, and type-check with zedora new, run, build, and check.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Quickstart — Zedora Docs">
+<meta property="og:description" content="Create a Zedora project and run your first program.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Quickstart</h1>
+<p class="page-desc">From zero to a running Zedora program in a few minutes.</p>
+
+<h2 id="new">1. Create a project</h2>
+<pre class="code" data-lang="console"><code>zedora new MyApp
+cd MyApp</code></pre>
+<p>This creates:</p>
+<pre class="code" data-lang="console"><code>MyApp/
+├── Zedora.toml      # package manifest
+├── src/
+│   └── main.zda     # entry point
+└── tests/           # test directory (empty)</code></pre>
+<p>The generated <code>src/main.zda</code> already contains a working program:</p>
+<pre class="code" data-lang="zda"><code>func main() {
+    println("Hello, MyApp!")
+}</code></pre>
+
+<h2 id="run">2. Run it</h2>
+<pre class="code" data-lang="console"><code>zedora run</code></pre>
+<p><code>zedora run</code> compiles <code>src/main.zda</code> through the full pipeline — lexer, parser, semantic analysis, LLVM IR generation — then links with <code>clang</code> and executes the resulting native binary. You should see:</p>
+<pre class="code" data-lang="console"><code>Hello, MyApp!</code></pre>
+
+<h2 id="edit">3. Write your first real program</h2>
+<p>Replace <code>src/main.zda</code> with:</p>
+<pre class="code" data-lang="zda"><code>import std.math
+
+func fib(n: int) -> int {
+    if (n &lt; 2) { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+func main() {
+    for i in 0..10 {
+        println("fib({i}) = {fib(i)}")
+    }
+    println("gcd(48, 18) = {math.gcd(48, 18)}")
+}</code></pre>
+<pre class="code" data-lang="console"><code>zedora run</code></pre>
+<pre class="code" data-lang="console"><code>fib(0) = 0
+fib(1) = 1
+fib(2) = 1
+fib(3) = 2
+fib(4) = 3
+fib(5) = 5
+fib(6) = 8
+fib(7) = 13
+fib(8) = 21
+fib(9) = 34
+gcd(48, 18) = 6</code></pre>
+
+<h2 id="build">4. Build a release executable</h2>
+<pre class="code" data-lang="console"><code>zedora build --release -o myapp
+./myapp</code></pre>
+<p><code>--release</code> is equivalent to <code>-O3</code>. See <a href="../flags/index.html">Compiler Flags</a> for all options.</p>
+
+<h2 id="check">5. Type-check without building</h2>
+<pre class="code" data-lang="console"><code>zedora check    # prints "check: ok" or diagnostics</code></pre>
+
+<h2 id="test">6. Add a test</h2>
+<p>Create <code>tests/fib.test.zda</code>:</p>
+<pre class="code" data-lang="zda"><code>func fib(n: int) -> int {
+    if (n &lt; 2) { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+func main() {
+    assert(fib(10) == 55)
+}</code></pre>
+<pre class="code" data-lang="console"><code>zedora test</code></pre>
+<pre class="code" data-lang="console"><code>test fib.test ... ok
+
+1 passed; 0 failed</code></pre>
+<p>Tests are ordinary <code>.zda</code> files with a <code>main()</code> that uses <code>assert</code>/<code>assert_eq</code>. See <a href="../guides/testing.html">Testing Zedora Programs</a>.</p>
+
+<h2 id="next">Next steps</h2>
+<ul>
+  <li><a href="project-structure.html">Project Structure</a> — manifests, source discovery, build artifacts</li>
+  <li><a href="../language/overview.html">Language Overview</a> — the full feature tour</li>
+  <li><a href="../cli/index.html">CLI Reference</a> — every command in detail</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

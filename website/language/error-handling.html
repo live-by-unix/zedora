@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Error Handling — Zedora Docs</title>
+<meta name="description" content="Option, Result, the ? propagation operator, unwrap helpers, and panic/assert builtins in Zedora.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Error Handling — Zedora Docs">
+<meta property="og:description" content="Option, Result, ?, and error handling idioms in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Error Handling</h1>
+<p class="page-desc">Zedora uses <code>Option&lt;T&gt;</code> for absence and <code>Result&lt;T, E&gt;</code> for failure, with a postfix <code>?</code> operator for propagation.</p>
+
+<h2 id="option">Option&lt;T&gt;</h2>
+<p><code>Some(T)</code> carries a value; <code>None</code> represents absence. The sugared form <code>T?</code> is equivalent to <code>Option&lt;T&gt;</code>.</p>
+<pre class="code" data-lang="zda"><code>let x: int? = Some(42)
+let y = None                      // needs context for T
+
+x.is_some()      // bool
+x.is_none()      // bool
+x.unwrap()       // T — panics on None
+x.unwrap_or(0)   // T — default on None</code></pre>
+<p><code>arr.first()</code>/<code>arr.last()</code> return <code>Option</code> because they can fail on empty arrays.</p>
+
+<h2 id="result">Result&lt;T, E&gt;</h2>
+<p><code>Ok(T)</code> carries a success value; <code>Err(E)</code> carries an error.</p>
+<pre class="code" data-lang="zda"><code>func parse(s: string) -&gt; Result&lt;int, string&gt; {
+    if (s == "42") { return Ok(42) }
+    return Err("not a number")
+}
+
+let r = parse("42")
+r.is_ok()        // bool
+r.is_err()       // bool
+r.unwrap()       // int — panics on Err
+r.unwrap_or(0)   // int — default on Err</code></pre>
+
+<h2 id="question">The ? operator</h2>
+<p><code>expr?</code> unwraps a <code>Result</code> or <code>Option</code>; on <code>Err</code>/<code>None</code> it returns early from the enclosing function with that error value:</p>
+<pre class="code" data-lang="zda"><code>func might_fail(x: int) -&gt; Result&lt;int, string&gt; {
+    if (x &lt; 0) { return Err("neg") }
+    return Ok(x * 2)
+}
+
+func caller(x: int) -&gt; Result&lt;int, string&gt; {
+    let v = might_fail(x)?     // returns Err("neg") early if x &lt; 0
+    return Ok(v + 1)
+}</code></pre>
+<ul>
+  <li><code>?</code> requires the operand to be <code>Result</code> or <code>Option</code> — anything else is <code>Z0423</code>.</li>
+  <li>The enclosing function must return a compatible <code>Result</code>/<code>Option</code> type for propagation to type-check.</li>
+  <li>Both backends implement propagation (verified: <code>might_fail(21)?</code> → <code>42</code>).</li>
+</ul>
+
+<h2 id="match-style">Match-based handling</h2>
+<p>The most explicit style — and the one that works everywhere:</p>
+<pre class="code" data-lang="zda"><code>match (parse(s)) {
+    Ok(n) =&gt; println("got {n}"),
+    Err(e) =&gt; println("failed: {e}"),
+}</code></pre>
+
+<h2 id="panic-assert">panic, assert, exit</h2>
+<table>
+  <tr><th>Builtin</th><th>Behavior</th></tr>
+  <tr><td><code>panic(msg)</code></td><td>Aborts with a message (any value; stringified)</td></tr>
+  <tr><td><code>panic()</code></td><td>Aborts with a default message</td></tr>
+  <tr><td><code>assert(cond)</code></td><td>Panics if <code>cond</code> is false</td></tr>
+  <tr><td><code>assert_eq(a, b)</code></td><td>Panics if <code>a != b</code> (deep equality)</td></tr>
+  <tr><td><code>exit(code)</code></td><td>Terminates with an integer exit code</td></tr>
+</table>
+<pre class="code" data-lang="zda"><code>assert(n &gt;= 0)
+assert_eq(compute(), 42)</code></pre>
+
+<h2 id="unwrap-caveat">unwrap caveats</h2>
+<div class="warning"><code>unwrap()</code> panics on <code>None</code>/<code>Err</code> — the message is generic (<code>called unwrap on none/err value</code>). Prefer <code>?</code>, <code>unwrap_or</code>, or <code>match</code> when the error value matters.</div>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

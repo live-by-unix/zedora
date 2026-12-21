@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploying Binaries — Zedora Docs</title>
+<meta name="description" content="Ship Zedora programs: build release binaries, cross-compile with --target, distribute self-contained executables, and CI recipes.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Deploying Binaries — Zedora Docs">
+<meta property="og:description" content="Build, cross-compile, and distribute Zedora executables.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Deploying Binaries</h1>
+<p class="page-desc">Zedora produces native executables — deployment is mostly "build for the target and copy the file".</p>
+
+<h2 id="release">Release builds</h2>
+<pre class="code" data-lang="console"><code>zedora build --release -o myapp src/main.zda
+# same as -O3
+
+zedora build -O2 -g -o myapp-dbg src/main.zda   # optimized + debug info</code></pre>
+<p>Use <code>--release</code> for anything you ship; keep <code>-O0</code> builds for development.</p>
+
+<h2 id="self-contained">What's in the binary</h2>
+<ul>
+  <li>Your Zedora code and the entire <code>zrt</code> C runtime are compiled in — <strong>no Zedora runtime install required</strong> on the target.</li>
+  <li>Dynamic dependencies are the platform defaults: libc, libm (and the C++ runtime only if clang adds it — Zedora's runtime is pure C).</li>
+  <li>Stripped or unstripped depends on clang defaults; pass linker flags via your own toolchain if needed (<code>--emit-object</code> + manual link gives full control).</li>
+</ul>
+
+<h2 id="cross">Cross-compilation</h2>
+<pre class="code" data-lang="console"><code># object for another arch, link with your own toolchain
+zedora build --emit-object --target aarch64-unknown-linux-gnu -o app.o src/main.zda
+
+# or let clang try the whole link (needs target libs installed)
+zedora build --target aarch64-unknown-linux-gnu -o app-arm64 src/main.zda</code></pre>
+<p>See <a href="../binaries/platforms.html">Platforms &amp; Targets</a> — the target flag is a clang passthrough.</p>
+
+<h2 id="ci">CI recipe</h2>
+<pre class="code" data-lang="console"><code># build the compiler once, cache target/
+cargo build --release
+
+# build your app
+./target/release/zedora build --release -o dist/myapp
+
+# smoke-test the binary
+./dist/myapp</code></pre>
+<p>The project's own CI (<code>.github/workflows/ci.yml</code>) builds the workspace on Ubuntu, macOS, and Windows and smoke-tests <code>zedora run</code>, <code>zedora test</code>, <code>zpm</code>, and <code>zdoc</code>.</p>
+
+<h2 id="checklist">Deployment checklist</h2>
+<ul>
+  <li>Build with <code>--release</code> (or your preferred <code>-O</code>).</li>
+  <li>Run the binary on the target OS/arch — or cross-compile deliberately.</li>
+  <li>Verify no unexpected dynamic deps: <code>ldd ./myapp</code> (Linux) / <code>otool -L</code> (macOS).</li>
+  <li>Ship the single executable — nothing else is required at runtime.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

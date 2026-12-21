@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLI Reference — Zedora Docs</title>
+<meta name="description" content="Every zedora command: new, build, run, check, test, clean, fmt, emit-ir, version, help — syntax, options, exit codes, and examples.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="CLI Reference — Zedora Docs">
+<meta property="og:description" content="Complete zedora command-line reference.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>CLI Reference</h1>
+<p class="page-desc">The <code>zedora</code> command-line compiler. All commands below are verified against <code>src/main.rs</code> (v1.0.6).</p>
+
+<h2 id="usage">Usage</h2>
+<pre class="code" data-lang="console"><code>zedora &lt;COMMAND&gt; [OPTIONS] [ARGS]</code></pre>
+<p>Running <code>zedora</code> with no arguments, <code>zedora help</code>, <code>-h</code>, or <code>--help</code> prints usage and exits 0. An unknown command prints an error plus usage and exits <strong>2</strong>.</p>
+
+<h2 id="version">version</h2>
+<pre class="code" data-lang="console"><code>zedora version      # also: --version, -V</code></pre>
+<p>Prints <code>zedora 1.0.6</code>. Exit 0.</p>
+
+<h2 id="new">new</h2>
+<pre class="code" data-lang="console"><code>zedora new &lt;name&gt;</code></pre>
+<p>Scaffolds a project: creates <code>&lt;name&gt;/Zedora.toml</code>, <code>&lt;name&gt;/src/main.zda</code> with a hello-world <code>main</code>, and an empty <code>tests/</code> directory.</p>
+<ul>
+  <li>Fails with exit 1 if the directory already exists.</li>
+  <li>Missing name → usage error, exit 2.</li>
+</ul>
+<pre class="code" data-lang="console"><code>zedora new MyApp
+cd MyApp
+zedora run</code></pre>
+
+<h2 id="build">build</h2>
+<pre class="code" data-lang="console"><code>zedora build [file.zda] [options]</code></pre>
+<p>Compiles to a native executable through LLVM IR + clang. See <a href="../flags/index.html">Compiler Flags</a> for the full option list. Source discovery follows the rules on <a href="../getting-started/project-structure.html#discovery">Project Structure</a>.</p>
+<p>On success prints <code>built &lt;name&gt; (O&lt;n&gt;)</code> to stderr and exits 0. Compile/diagnostic errors exit 1; missing source or clang exits 2/1 respectively.</p>
+
+<h2 id="run">run</h2>
+<pre class="code" data-lang="console"><code>zedora run [file.zda] [options]</code></pre>
+<p>Builds to a temporary file (same flags as <code>build</code>), executes it, forwards its exit code, and deletes the binary. The program's stdout/stderr go straight to your terminal.</p>
+
+<h2 id="check">check</h2>
+<pre class="code" data-lang="console"><code>zedora check [file.zda]</code></pre>
+<p>Runs lexing, parsing, and full semantic analysis — no IR, no clang. Prints <code>check: ok</code> on success (exit 0); diagnostics and exit 1 on failure. This is the fastest way to validate types.</p>
+
+<h2 id="test">test</h2>
+<pre class="code" data-lang="console"><code>zedora test [dir]</code></pre>
+<p>Recursively collects every <code>.zda</code> file under <code>dir</code> (default: <code>tests/</code>), compiles each, and runs <code>main()</code> in the tree-walking VM:</p>
+<pre class="code" data-lang="console"><code>test basics.test ... ok
+test math.test ... ok
+
+2 passed; 0 failed</code></pre>
+<ul>
+  <li>A test fails if compilation fails, <code>main</code> returns non-zero, or a runtime error occurs.</li>
+  <li>Empty directory → <code>no tests found</code>, exit 0.</li>
+  <li>Any failure → exit 1.</li>
+</ul>
+<p>See <a href="../guides/testing.html">Testing Zedora Programs</a>.</p>
+
+<h2 id="clean">clean</h2>
+<pre class="code" data-lang="console"><code>zedora clean</code></pre>
+<p>Removes <code>build/</code>, <code>dist/</code>, <code>target-zedora/</code> directories and stray <code>.ll</code>/<code>.bc</code>/<code>.o</code> files in the current directory. Prints what it removed, or <code>nothing to clean</code>.</p>
+
+<h2 id="fmt">fmt</h2>
+<pre class="code" data-lang="console"><code>zedora fmt [file.zda ...]</code></pre>
+<p>Canonical formatter. With no arguments it formats every <code>.zda</code> file found under <code>src/</code>, <code>tests/</code>, and the current directory. With arguments it formats only the listed <code>.zda</code> files. Rewrites files in place only when the output differs, printing <code>formatted &lt;path&gt;</code> per changed file. Exit 2 if no files found.</p>
+<p>The formatter normalizes leading/trailing whitespace, indentation (4 spaces per level, closing brackets dedent), and collapses multiple blank lines — it does not reorder or reflow code.</p>
+
+<h2 id="emit-ir">emit-ir</h2>
+<pre class="code" data-lang="console"><code>zedora emit-ir [file.zda] &gt; out.ll</code></pre>
+<p>Runs the full front end and prints the generated LLVM IR to stdout. No object or binary is produced. Useful for inspecting codegen or feeding IR into other LLVM tools.</p>
+
+<h2 id="exit-codes">Exit codes</h2>
+<table>
+  <tr><th>Code</th><th>Meaning</th></tr>
+  <tr><td>0</td><td>Success; for <code>run</code>, the compiled program's own exit code is forwarded (any value)</td></tr>
+  <tr><td>1</td><td>Compile error, test failure, or IO error</td></tr>
+  <tr><td>2</td><td>Usage error: unknown command, missing arguments, no source found</td></tr>
+</table>
+
+<h2 id="related">Related tools</h2>
+<p>The workspace also builds three companion binaries — see their guides:</p>
+<ul>
+  <li><a href="../guides/zpm.html"><code>zpm</code></a> — package manager</li>
+  <li><a href="../guides/zdoc.html"><code>zdoc</code></a> — API doc generator</li>
+  <li><a href="../guides/editors.html"><code>zedora-lsp</code></a> — language server</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

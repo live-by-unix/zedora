@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting Builds — Zedora Docs</title>
+<meta name="description" content="Common Zedora build failures and how to fix them: missing clang, runtime not found, source discovery, diagnostics, and linking errors.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Troubleshooting Builds — Zedora Docs">
+<meta property="og:description" content="Diagnose and fix common Zedora compilation problems.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Troubleshooting Builds</h1>
+<p class="page-desc">A field guide to the failures you'll actually hit, keyed to the compiler's real error messages.</p>
+
+<h2 id="no-source">"no .zda source file found"</h2>
+<p>The CLI couldn't find a source file. It tries (in order): an explicit <code>.zda</code> argument, then <code>src/main.zda</code>/<code>main.zda</code>/<code>src/lib.zda</code> when <code>Zedora.toml</code> exists, then bare <code>main.zda</code>.</p>
+<pre class="code" data-lang="console"><code># fix: pass the file explicitly
+zedora run src/main.zda</code></pre>
+
+<h2 id="clang">"clang not found" / link failures</h2>
+<p>Native builds shell out to <code>clang</code> with <code>runtime/zrt.c</code>. If clang is missing or not on <code>PATH</code>:</p>
+<pre class="code" data-lang="console"><code># macOS
+clang --version        # install Xcode CLT if missing
+
+# Linux
+sudo apt-get install clang llvm</code></pre>
+
+<h2 id="zrt">"cannot locate runtime/zrt.c"</h2>
+<p>The compiler searches for the C runtime relative to the executable and the working directory. If you moved the binary or run from an unusual directory, set:</p>
+<pre class="code" data-lang="console"><code>export ZEDORA_RUNTIME=/path/to/zedora/runtime
+zedora build</code></pre>
+
+<h2 id="stdlib">"cannot find module 'std.*'"</h2>
+<p>The standard library wasn't located. The compiler looks for a <code>std/</code> directory relative to the executable or working directory; override with:</p>
+<pre class="code" data-lang="console"><code>export ZEDORA_STDLIB=/path/to/zedora</code></pre>
+<p>(The variable points at the directory <em>containing</em> <code>std/</code>.)</p>
+
+<h2 id="diags">Reading diagnostics</h2>
+<p>Diagnostics render like rustc:</p>
+<pre class="code" data-lang="console"><code>error: expected ')', found identifier [Z0201]
+  --&gt; src/main.zda:3:14
+   |
+ 3 |     if (x &gt; 0 println(x)
+   |              ^^^^^^^^^^
+   = help: add the missing ')'</code></pre>
+<ul>
+  <li><strong>Severity + message + code</strong> on the first line; <code>[Znnnn]</code> is the stable code — look it up in the <a href="../diagnostics/index.html">Diagnostics Index</a>.</li>
+  <li><strong>Source snippet</strong> with line number and <code>^</code> span markers.</li>
+  <li><strong><code>= help:</code></strong> optional suggestion.</li>
+  <li>Multiple errors are reported in one pass — fix them all, then rebuild.</li>
+</ul>
+
+<h2 id="check-first">Check before you build</h2>
+<pre class="code" data-lang="console"><code>zedora check    # fast: no IR, no clang — type-check only
+zedora run      # full native build + execute</code></pre>
+<p>Use <code>check</code> while iterating on types; it runs the same semantic analysis.</p>
+
+<h2 id="emit-ir">Inspect generated IR</h2>
+<pre class="code" data-lang="console"><code>zedora emit-ir main.zda &gt; main.ll</code></pre>
+<p>If a native binary misbehaves but <code>check</code> passes, the bug is in codegen or the runtime — the IR is the boundary to inspect.</p>
+
+<h2 id="common-errors">Common semantic errors</h2>
+<table>
+  <tr><th>Symptom</th><th>Likely cause</th></tr>
+  <tr><td><code>Z0410 undefined identifier</code></td><td>Typo, missing <code>import</code>, or out-of-scope use</td></tr>
+  <tr><td><code>Z0430 expects N arguments, got M</code></td><td>Wrong arity at a call site</td></tr>
+  <tr><td><code>Z0432 no method 'x' on T</code></td><td>Method doesn't exist on that type — check <a href="../reference/methods.html">builtin methods</a></td></tr>
+  <tr><td><code>Z0440 expected T, found U</code></td><td>Type mismatch — often an annotation or inference issue</td></tr>
+  <tr><td><code>Z0424 async/await not implemented</code></td><td>Async syntax is reserved; remove it</td></tr>
+  <tr><td>Runtime panic "division by zero"</td><td>Guard <code>/</code> and <code>%</code> operands</td></tr>
+  <tr><td>Runtime panic "array index out of bounds"</td><td>Check indices; use <code>first()</code>/<code>last()</code> for safe access</td></tr>
+</table>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

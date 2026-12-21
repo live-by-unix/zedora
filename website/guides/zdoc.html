@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Using zdoc — Zedora Docs</title>
+<meta name="description" content="zdoc generates Markdown API docs from /// doc comments in .zda files. Usage, options, and output format.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Using zdoc — Zedora Docs">
+<meta property="og:description" content="Generate API documentation from Zedora doc comments.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Using zdoc</h1>
+<p class="page-desc"><code>zdoc</code> extracts <code>///</code> doc comments and API signatures from <code>.zda</code> sources and generates Markdown reference documentation.</p>
+
+<h2 id="usage">Usage</h2>
+<pre class="code" data-lang="console"><code>zdoc [path ...]        # generate docs for files/dirs (default: src/)
+zdoc --out DIR         # output directory (default: docs/api)
+zdoc --stdout file.zda # print docs for a single file to stdout
+zdoc --version | -V
+zdoc help | --help | -h</code></pre>
+
+<h2 id="output">What it generates</h2>
+<p>One Markdown page per module plus an index. It documents:</p>
+<ul>
+  <li><code>pub</code> (and other) function signatures with their doc comments</li>
+  <li>Struct definitions and fields</li>
+  <li>Enum definitions and variants</li>
+  <li>Type aliases</li>
+</ul>
+<p>Doc comments use the same <code>///</code> syntax the lexer attaches to items — write them as you would for rustdoc.</p>
+
+<h2 id="example">Example</h2>
+<pre class="code" data-lang="zda"><code>/// Absolute value of an integer.
+pub func abs(x: int) -&gt; int {
+    if (x &lt; 0) { return 0 - x }
+    return x
+}</code></pre>
+<pre class="code" data-lang="console"><code>zdoc --stdout std/math.zda | head -20</code></pre>
+
+<h2 id="notes">Notes</h2>
+<ul>
+  <li>Run it from your project root; default input is <code>src/</code>.</li>
+  <li>The generated Markdown is plain — pipe it anywhere or commit it under version control.</li>
+  <li><code>zedora-lsp</code> uses the same doc comments for hover documentation.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installation — Zedora Docs</title>
+<meta name="description" content="How to install the Zedora compiler and toolchain: prerequisites, building from source, and verifying the installation.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Installation — Zedora Docs">
+<meta property="og:description" content="Prerequisites and build instructions for the Zedora toolchain.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Installation</h1>
+<p class="page-desc">Zedora is distributed as source. Building it produces the <code>zedora</code> compiler plus the companion tools <code>zpm</code>, <code>zdoc</code>, and <code>zedora-lsp</code>.</p>
+
+<h2 id="prerequisites">Prerequisites</h2>
+<ul>
+  <li><strong>Rust</strong> — stable toolchain (the compiler is written in Rust; edition 2021).</li>
+  <li><strong>clang / LLVM</strong> — required to link Zedora programs into native executables. On Linux install <code>clang</code> and <code>llvm</code>; on macOS the Xcode command-line tools provide clang.</li>
+</ul>
+<p>Zedora has no prebuilt binary releases at this time; every user builds the toolchain from source.</p>
+
+<h2 id="build">Build from source</h2>
+<pre class="code" data-lang="console"><code>git clone https://github.com/live-by-unix/zedora
+cd zedora
+cargo build --release</code></pre>
+<p>This builds all workspace members. The binaries land in <code>target/release/</code>:</p>
+<table>
+  <tr><th>Binary</th><th>Purpose</th></tr>
+  <tr><td><code>zedora</code></td><td>The compiler and project CLI</td></tr>
+  <tr><td><code>zpm</code></td><td>Package manager</td></tr>
+  <tr><td><code>zdoc</code></td><td>API documentation generator</td></tr>
+  <tr><td><code>zedora-lsp</code></td><td>Language server (LSP over stdio)</td></tr>
+</table>
+
+<h2 id="verify">Verify the installation</h2>
+<pre class="code" data-lang="console"><code>./target/release/zedora version   # prints: zedora 1.0.6
+./target/release/zpm version
+./target/release/zdoc --version
+clang --version                    # must be on PATH for builds</code></pre>
+
+<h2 id="put-on-path">Putting zedora on your PATH</h2>
+<p>There is no installer. Either add the binaries to your <code>PATH</code> yourself or invoke them by path:</p>
+<pre class="code" data-lang="console"><code># example (macOS/Linux)
+export PATH="$PWD/target/release:$PATH"</code></pre>
+<p>For editor integration, point your editor at the <code>zedora-lsp</code> binary directly — see <a href="../guides/editors.html">Editors &amp; zls</a>.</p>
+
+<h2 id="environment">Environment variables</h2>
+<table>
+  <tr><th>Variable</th><th>Used by</th><th>Effect</th></tr>
+  <tr><td><code>ZEDORA_STDLIB</code></td><td><code>zedora</code></td><td>Override the directory that contains <code>std/</code> (the standard library root).</td></tr>
+  <tr><td><code>ZEDORA_RUNTIME</code></td><td><code>zedora</code></td><td>Override the directory containing <code>zrt.c</code> (the C runtime linked into every binary).</td></tr>
+  <tr><td><code>ZPM_REGISTRY</code></td><td><code>zpm</code></td><td>Override the package registry (default: <code>https://registry.zedora.dev</code>).</td></tr>
+  <tr><td><code>ZPM_CACHE</code></td><td><code>zpm</code></td><td>Override the local package cache directory.</td></tr>
+</table>
+<div class="note"><strong>Note:</strong> in a normal source checkout the compiler auto-locates <code>std/</code> and <code>runtime/zrt.c</code> relative to the executable or the working directory. The environment variables exist for packaged or relocated installs.</div>
+
+<h2 id="next">Next steps</h2>
+<p>Continue to the <a href="quickstart.html">Quickstart</a> to create your first project.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modules &amp; Imports — Zedora Docs</title>
+<meta name="description" content="Zedora modules: file-per-module, dotted import paths, pub visibility, as aliases, { } selection imports, and std library resolution.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Modules &amp; Imports — Zedora Docs">
+<meta property="og:description" content="import paths, aliases, visibility, and std.* modules in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Modules &amp; Imports</h1>
+<p class="page-desc">Every <code>.zda</code> file is a module. Imports use dotted paths resolved against the project directory and the standard library.</p>
+
+<h2 id="basics">Basic imports</h2>
+<pre class="code" data-lang="zda"><code>import math                  // sibling file math.zda → module "math"
+import std.math              // standard library module
+import foo.bar.baz            // dotted path</code></pre>
+<p>After importing, refer to the module by its <strong>last path segment</strong> (or alias):</p>
+<pre class="code" data-lang="zda"><code>import std.math
+println(math.gcd(48, 18))    // call math.gcd</code></pre>
+
+<h2 id="aliases">Aliases and selection</h2>
+<pre class="code" data-lang="zda"><code>import std.math as m
+println(m.max(1, 2))
+
+import std.string { repeat, join }   // import selected names directly
+println(repeat("ab", 2))</code></pre>
+<p>The parser accepts <code>import a.b.c as name</code> and <code>import a.b { x, y as z }</code> forms; resolution of selection lists follows the same module rules.</p>
+
+<h2 id="visibility">Visibility</h2>
+<pre class="code" data-lang="zda"><code>pub func helper() { }     // exported
+func internal() { }          // module-private (enforcement is lenient today)</code></pre>
+<p><code>pub</code>/<code>public</code> and <code>priv</code>/<code>private</code> are recognized on items and struct fields. Cross-module access currently resolves through the module namespace; fine-grained private enforcement is limited.</p>
+
+<h2 id="resolution">How modules resolve</h2>
+<ul>
+  <li><strong>Relative modules</strong> resolve to sibling <code>.zda</code> files by dotted path (<code>import utils.helpers</code> → <code>utils/helpers.zda</code> relative to the importing file's directory).</li>
+  <li><strong><code>std.*</code></strong> resolves against the standard library root (located via <code>ZEDORA_STDLIB</code>, the executable-relative <code>std/</code> directory, or the working directory).</li>
+  <li>A missing module produces <code>Z0303: cannot find module '...'</code> with a suggestion to check the path.</li>
+  <li>Accessing a missing member produces <code>Z0426: module '...' has no member '...'</code>.</li>
+</ul>
+
+<h2 id="stdlib">The standard library</h2>
+<p>Three modules ship with the compiler:</p>
+<table>
+  <tr><th>Module</th><th>Import</th><th>Contents</th></tr>
+  <tr><td><code>std.math</code></td><td><code>import std.math</code></td><td>abs, min, max, clamp, sign, gcd, lcm, is_even, is_odd, sum, product, average, factorial, power</td></tr>
+  <tr><td><code>std.string</code></td><td><code>import std.string</code></td><td>repeat, join, reverse, pad_left, pad_right, starts_with, ends_with</td></tr>
+  <tr><td><code>std.convert</code></td><td><code>import std.convert</code></td><td>to_string, parse_int</td></tr>
+</table>
+<p>Full API reference: <a href="../standard-library/index.html">Standard Library</a>.</p>
+
+<h2 id="example">Example</h2>
+<pre class="code" data-lang="zda"><code>// src/math.zda
+pub func max(a: int, b: int) -&gt; int {
+    if (a &gt; b) { return a }
+    return b
+}</code></pre>
+<pre class="code" data-lang="zda"><code>// src/main.zda
+import math
+import std.math as sm
+
+func main() {
+    println(math.max(3, 7))       // sibling module
+    println(sm.gcd(48, 18))       // stdlib via alias
+}</code></pre>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLVM Backend — Zedora Docs</title>
+<meta name="description" content="How zgen lowers Zedora to LLVM IR: ZVal representation, function lowering, aggregates, match compilation, builtins, and the zrt C runtime.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="LLVM Backend — Zedora Docs">
+<meta property="og:description" content="IR generation and the C runtime in the Zedora compiler.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>LLVM Backend</h1>
+<p class="page-desc">How <code>zgen</code> turns the typed AST into LLVM IR, and how <code>runtime/zrt.c</code> completes the picture.</p>
+
+<h2 id="zval">ZVal — the universal value type</h2>
+<p>Every Zedora value is a <code>%zval</code> struct in IR:</p>
+<pre class="code" data-lang="console"><code>%zval = type { i64, i64 }   // { tag, payload }</code></pre>
+<p>The first field packs the type tag (and padding); the second holds the immediate value or a pointer to heap data. All runtime helpers operate on <code>%zval</code> by value, matching the C ABI of <code>ZVal</code> in <code>runtime/zrt.h</code>.</p>
+
+<h2 id="lowering">Lowering strategy</h2>
+<ul>
+  <li><strong>Functions</strong> lower to LLVM functions taking/returning <code>%zval</code>. A generated <code>@main</code> wrapper invokes the user's <code>main</code>.</li>
+  <li><strong>Structs/enums/tuples/arrays/strings</strong> are heap-allocated aggregates manipulated through <code>zrt_*</code> runtime calls — there is no per-type LLVM struct layout yet.</li>
+  <li><strong>Closures</strong> lower to function values called through trampolines; captured environments are heap objects.</li>
+  <li><strong><code>match</code></strong> compiles to tag checks and payload extraction.</li>
+  <li><strong>Loops</strong> compile to LLVM basic blocks with explicit <code>break</code>/<code>continue</code> handling; <code>defer</code> registers cleanup on scope exit.</li>
+  <li><strong>Builtins</strong> emit direct calls: <code>print:N</code> arities, <code>bm.*</code> (boxed methods), <code>bc.*</code> (char methods), <code>exit</code>, <code>panic</code>, <code>assert</code>/<code>assert_eq</code>, <code>len</code>, <code>type_name</code>.</li>
+</ul>
+
+<h2 id="ir">Inspecting the IR</h2>
+<pre class="code" data-lang="console"><code>zedora emit-ir main.zda &gt; main.ll
+less main.ll</code></pre>
+<p><code>emit-ir</code> runs the full front end and prints the module without invoking clang — useful for debugging codegen or feeding the IR into other LLVM tools.</p>
+
+<h2 id="runtime">The C runtime (zrt)</h2>
+<p><code>runtime/zrt.c</code> implements every helper the IR declares:</p>
+<ul>
+  <li>Value constructors and tag predicates</li>
+  <li>Arithmetic with type promotion, comparisons, indexing</li>
+  <li>String operations (concat, repeat, slicing, formatting) and array helpers</li>
+  <li>IO (<code>zrt_print*</code>, <code>zrt_read_line</code>), <code>zrt_exit</code>, <code>zrt_panic*</code></li>
+  <li><code>zrt_cast</code> — implements <code>as</code> conversions</li>
+  <li>Deep structural equality for aggregates</li>
+</ul>
+<p>The CLI locates <code>zrt.c</code> relative to the executable or via <code>ZEDORA_RUNTIME</code>; if it can't be found, builds fail with instructions to set the variable.</p>
+
+<h2 id="limitations">Backend limitations</h2>
+<ul>
+  <li>No LLVM optimization passes inside zgen — optimization is whatever <code>clang -O&lt;n&gt;</code> applies to the IR + runtime.</li>
+  <li>Aggregates are boxed/uniform — good for simplicity, not peak performance.</li>
+  <li>String slicing is byte-based here (vs char-based in the VM).</li>
+  <li>Generics/traits/async have no real lowering — see <a href="../language/generics-traits.html">Generics, Traits &amp; Classes</a>.</li>
+</ul>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

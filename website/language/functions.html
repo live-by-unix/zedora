@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Functions &amp; Closures — Zedora Docs</title>
+<meta name="description" content="Zedora functions: declarations, parameters, return types, recursion, methods, closures, captures, and function values.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Functions &amp; Closures — Zedora Docs">
+<meta property="og:description" content="func declarations, methods, closures, and captures in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Functions &amp; Closures</h1>
+<p class="page-desc"><code>func</code> declarations (also spelled <code>fn</code>), methods via <code>impl</code>, first-class function values, and closures.</p>
+
+<h2 id="declaration">Declaring functions</h2>
+<pre class="code" data-lang="zda"><code>func add(a: int, b: int) -&gt; int {
+    return a + b
+}
+
+func greet(name: string) {        // no return type → void
+    println("Hello, {name}!")
+}</code></pre>
+<ul>
+  <li>Return type is optional; omitting it means <code>void</code>. A trailing <code>: type</code> is also accepted instead of <code>-&gt;</code>.</li>
+  <li>Parameters require names; types are optional and inferred where possible (though annotating is recommended).</li>
+  <li><code>mut</code> and <code>ref</code> parameter modifiers parse (<code>func f(mut x: int)</code>, <code>func f(ref x: int)</code>) but have limited effect today.</li>
+  <li><code>pub</code> before <code>func</code> marks the item public for module exports.</li>
+</ul>
+
+<h2 id="calling">Calling functions</h2>
+<pre class="code" data-lang="zda"><code>let s = add(2, 3)          // positional args, count-checked (Z0430)
+greet("zed")               // void call as statement</code></pre>
+<p>Argument count and types are checked against the signature when the callee is a known function.</p>
+
+<h2 id="methods">Methods and self</h2>
+<p>Functions inside <code>impl Type { }</code> blocks are methods. The first parameter named <code>self</code> (or declared via the method syntax) receives the receiver:</p>
+<pre class="code" data-lang="zda"><code>struct Point { x: int, y: int }
+
+impl Point {
+    fn mag(self) -&gt; int {
+        return self.x * self.x + self.y * self.y
+    }
+}
+
+let p = Point { x: 3, y: 4 }
+println(p.mag())            // 25</code></pre>
+<p>Methods are found on struct and enum receiver types. Method calls on strings, arrays, and other primitives dispatch to <a href="../reference/methods.html">builtin methods</a>.</p>
+
+<h2 id="closures">Closures</h2>
+<p>Closures use pipe syntax: <code>|params| expr</code> or <code>|params| { block }</code>.</p>
+<pre class="code" data-lang="zda"><code>let double = |x: int| x * 2
+let add = |a: int, b: int| a + b
+
+// block body
+let clamp = |v: int, lo: int, hi: int| {
+    if (v &lt; lo) { return lo }
+    if (v &gt; hi) { return hi }
+    return v
+}</code></pre>
+
+<h3 id="captures">Captures</h3>
+<p>Closures capture enclosing local variables into a persistent environment:</p>
+<ul>
+  <li>Captures are <strong>by value at creation time</strong> — reassigning the outer variable later does not change what the closure sees.</li>
+  <li>Captured variables can be <strong>mutated inside</strong> the closure and the changes persist across calls.</li>
+  <li>Nested closures capture through enclosing closures.</li>
+  <li>Each loop iteration gets a fresh environment, so <code>|k| k * i</code> inside <code>for i in ...</code> captures that iteration's <code>i</code>.</li>
+  <li>Aggregates (strings, arrays) are captured by reference to the same underlying value.</li>
+</ul>
+<pre class="code" data-lang="zda"><code>func adder(n: int) -&gt; fn(int) -&gt; int {
+    return |x: int| x + n        // captures n
+}
+
+let add5 = adder(5)
+println(add5(10))               // 15
+
+let c = 1
+let getter = || c
+c = 99
+println(getter())               // 1 — snapshot at creation</code></pre>
+
+<h3 id="closure-calls">Calling closures</h3>
+<p>Closures are values of function type and can be called directly or stored/passed like functions:</p>
+<pre class="code" data-lang="zda"><code>func map(f: fn(int) -&gt; int, arr: [int]) -&gt; [int] {
+    let out = [];
+    for x in arr { out.push(f(x)) }
+    return out
+}
+
+let r = map(|v| v * 2, [1, 2, 3])   // [2, 4, 6]
+let z = (|q: int| q + 1)(41)        // 42 — immediately invoked</code></pre>
+<p>A plain function name also evaluates to a function value: <code>let g = fib</code> then <code>g(10)</code>.</p>
+
+<h2 id="recursion">Recursion</h2>
+<p>Functions can call themselves by name — recursion works in both the VM and the native backend:</p>
+<pre class="code" data-lang="zda"><code>func fib(n: int) -&gt; int {
+    if (n &lt; 2) { return n }
+    return fib(n - 1) + fib(n - 2)
+}</code></pre>
+
+<h2 id="main">main()</h2>
+<p><code>func main()</code> is the program entry point. The generated <code>@main</code> wrapper calls it; <code>main</code> may also declare a return type — in that case an integer exit code is honored.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

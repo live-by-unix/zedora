@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing Zedora Programs — Zedora Docs</title>
+<meta name="description" content="How zedora test works: .zda test files, assert and assert_eq, the tree-walking VM, test discovery, and writing effective tests.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Testing Zedora Programs — Zedora Docs">
+<meta property="og:description" content="zedora test, assertions, and test conventions.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Testing Zedora Programs</h1>
+<p class="page-desc"><code>zedora test</code> runs your <code>.zda</code> files as tests through the built-in interpreter — no test framework required.</p>
+
+<h2 id="how">How it works</h2>
+<ol>
+  <li>Recursively collects every <code>.zda</code> file under the test directory (default <code>tests/</code>).</li>
+  <li>Compiles each through the full front end (lex → parse → semantic analysis).</li>
+  <li>Runs <code>main()</code> in the tree-walking VM (<code>zvm</code>).</li>
+  <li>A test passes when it compiles cleanly, <code>main</code> exits 0, and no runtime error/panic occurred.</li>
+</ol>
+<pre class="code" data-lang="console"><code>test basics.test ... ok
+test closures.test ... ok
+
+6 passed; 0 failed</code></pre>
+
+<h2 id="writing">Writing tests</h2>
+<p>A test file is a normal Zedora module with a <code>main()</code> that asserts:</p>
+<pre class="code" data-lang="zda"><code>// tests/math.test.zda
+import std.math
+
+func main() {
+    assert(math.gcd(48, 18) == 6)
+    assert_eq(math.factorial(5), 120)
+    assert_eq(math.sum([1, 2, 3]), 6)
+}</code></pre>
+<ul>
+  <li><code>assert(cond)</code> — panics if false.</li>
+  <li><code>assert_eq(a, b)</code> — panics if <code>a != b</code> using deep structural equality (works on arrays, structs, enums).</li>
+  <li>Convention: name files <code>*.test.zda</code> (the runner picks up <em>every</em> <code>.zda</code> file, but the convention keeps intent clear).</li>
+  <li>Helpers are just functions — define <code>fn check_x()</code> and call it from <code>main</code>.</li>
+</ul>
+
+<h2 id="custom-dir">Custom test directories</h2>
+<pre class="code" data-lang="console"><code>zedora test              # tests/
+zedora test tests/unit   # a subdirectory
+zedora test .            # every .zda under cwd (careful — includes src/)</code></pre>
+
+<h2 id="failures">What a failure looks like</h2>
+<pre class="code" data-lang="console"><code>test broken.test ... FAILED (exit 1)
+
+5 passed; 1 failed</code></pre>
+<p>Compile failures report <code>FAILED (compile)</code> and print the diagnostics. Runtime panics (failed asserts, out-of-bounds, division by zero, bad <code>unwrap</code>) also fail the test.</p>
+
+<h2 id="vm-vs-native">VM vs native semantics</h2>
+<div class="note">Tests run in the tree-walking VM, not as native binaries. The two backends share the same typed AST and semantics, but a few edge cases differ (e.g. string indexing is char-based in the VM, byte-based natively — identical for ASCII). For final verification of native behavior, also run <code>zedora build &amp;&amp; ./binary</code>.</div>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnostics Index — Zedora Docs</title>
+<meta name="description" content="Every Zedora diagnostic code: Z0101–Z0445 lexical, parse, module, and semantic errors with explanations and fixes.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Diagnostics Index — Zedora Docs">
+<meta property="og:description" content="Complete error-code database for the Zedora compiler.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Diagnostics Index</h1>
+<p class="page-desc">Every diagnostic code the Zedora compiler emits, extracted from <code>zlex</code>, <code>zparse</code>, and <code>zsem</code>. All diagnostics are currently errors; the warning/note/help severities exist in the engine but no warning codes are emitted yet.</p>
+
+<h2 id="format">Diagnostic format</h2>
+<pre class="code" data-lang="console"><code>error: cannot find module 'foo' [Z0303]
+  --&gt; src/main.zda:1:8
+   |
+ 1 | import foo
+   |        ^^^
+   = help: check the module path and search directories</code></pre>
+<p>Codes are stable — <code>Z01xx</code> lexical, <code>Z02xx</code> parse, <code>Z03xx</code> modules, <code>Z04xx</code> semantic.</p>
+
+<h2 id="search-diag">Search</h2>
+<p><input id="diag-filter" type="search" placeholder="Filter by code, title, or text…" style="width:100%;max-width:480px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg);font-size:14px;"></p>
+
+<div id="diag-table-wrap">
+<table id="diag-table">
+  <thead><tr><th style="width:90px">Code</th><th style="width:110px">Area</th><th>Diagnostic</th><th>What it means / how to fix</th></tr></thead>
+  <tbody></tbody>
+</table>
+</div>
+<p id="diag-empty" style="display:none">No diagnostics match your filter.</p>
+
+<script>
+var DIAGS = [
+["Z0101","Lexer","Unterminated block comment","A <code>/*</code> comment never closed. Add <code>*/</code> or check for an accidental nesting depth mismatch."],
+["Z0102","Lexer","Invalid or malformed escape sequence","A <code>\\</code> escape in a string/char is unknown (<code>\\q</code>) or a <code>\\u{...}</code> is malformed or out of range. Use the documented escapes: <code>\\n \\t \\r \\\\ \\" \\{ \\}</code>, <code>\\u{XXXX}</code>."],
+["Z0103","Lexer","Unterminated string literal","A <code>\"</code> string hit end-of-line or EOF. Close the quote; strings cannot span raw newlines."],
+["Z0104","Lexer","Invalid character literal","A <code>'...'</code> literal is empty, multi-char, or has a bad escape. Use exactly one character."],
+["Z0106","Lexer","Unexpected character","A byte the lexer doesn't recognize (e.g. stray symbol, non-ASCII outside strings). Check for typos or unsupported punctuation."],
+["Z0201","Parser","Expected token, found other","The parser needed a specific token (shown in the message) but found something else — usually a missing <code>)</code>, <code>}</code>, <code>,</code>, or operator."],
+["Z0202","Parser","Parse error","General parse failure with a custom message (e.g. expected item keyword, expected parameter name). Read the message and fix the syntax."],
+["Z0301","Modules","Cannot read file","An imported module file exists in the path map but couldn't be read from disk — check permissions/paths."],
+["Z0302","Modules","No input files","The compiler was invoked with no root source files — pass a <code>.zda</code> path."],
+["Z0303","Modules","Cannot find module","An <code>import</code> path didn't resolve to a <code>.zda</code> file. Check spelling, that sibling files exist, and that <code>std/</code> is locatable (see <a href=\"../compiler/troubleshooting.html#stdlib\">troubleshooting</a>)."],
+["Z0401","Semantics","Cannot infer type","A binding has no annotation and the initializer doesn't determine a type (empty array, <code>null</code>). Add an explicit type annotation."],
+["Z0402","Semantics","Cannot iterate over type","<code>for x in e</code> where <code>e</code> isn't an array, string, tuple, or range. Iterate over a supported collection."],
+["Z0403","Semantics","Expected return value","A function with a non-void return type reached the end of its body (or a bare <code>return</code>) without a value. Add <code>return expr</code>."],
+["Z0404","Semantics","'break' outside loop","<code>break</code> used outside <code>while</code>/<code>for</code>/<code>loop</code>."],
+["Z0405","Semantics","'continue' outside loop","<code>continue</code> used outside a loop."],
+["Z0406","Semantics","No such field on struct (pattern)","A struct pattern names a field the struct doesn't have. Fix the field name."],
+["Z0407","Semantics","Unknown struct in pattern","A struct pattern references a type that isn't a declared struct."],
+["Z0408","Semantics","Enum has no such variant (pattern)","A qualified pattern <code>Name::Var</code> names a variant that doesn't exist on that enum."],
+["Z0409","Semantics","Unknown variant/enum in pattern","A bare or qualified pattern variant can't be resolved. Check spelling and imports."],
+["Z0410","Semantics","Undefined identifier","A name isn't bound in any visible scope. Check spelling, add an <code>import</code>, or move the use after declaration."],
+["Z0411","Semantics","Cannot negate","Unary <code>-</code> applied to a non-numeric type."],
+["Z0412","Semantics","'~' requires integer","Bitwise-not <code>~</code> applied to a non-integer type."],
+["Z0413","Semantics","Struct has no field","Field access <code>s.f</code> where <code>f</code> isn't a field of the struct. Check spelling."],
+["Z0415","Semantics","Tuple index out of range","<code>t.N</code> where N ≥ tuple arity."],
+["Z0416","Semantics","Expected numeric field on tuple","Tuple field access used a non-numeric name — use <code>.0</code>, <code>.1</code>, …"],
+["Z0417","Semantics","Cannot access field on type","<code>.field</code> applied to a non-struct/non-tuple receiver."],
+["Z0418","Semantics","Cannot index/slice type","<code>e[i]</code> or <code>e[a..b]</code> on a type that isn't indexable/sliceable (string, array, tuple)."],
+["Z0419","Semantics","Struct literal has no field","A struct literal <code>Name { f: v }</code> names a field the struct lacks."],
+["Z0420","Semantics","Unknown struct","A struct literal or type position references an undeclared struct name."],
+["Z0421","Semantics","Enum has no variant","An enum literal <code>Name::Var(...)</code> names a variant that doesn't exist."],
+["Z0422","Semantics","Unknown enum","An enum literal references an undeclared enum name."],
+["Z0423","Semantics","'?' requires Result or Option","The <code>?</code> operator was applied to a value that isn't <code>Result</code>/<code>Option</code>."],
+["Z0424","Semantics","async/await not implemented","<code>async</code>/<code>await</code> syntax is reserved but rejected by the checker. Remove it — see <a href=\"../language/concurrency.html\">Concurrency</a>."],
+["Z0425","Semantics","new requires struct or enum","<code>new T(...)</code> where T isn't a struct or enum type."],
+["Z0426","Semantics","Module has no member / invalid open range","Two meanings: (a) <code>mod.path.member</code> names a missing module member; (b) an open-ended range like <code>a..</code> was used outside index brackets <code>[]</code> — open ranges are only valid as slice bounds."],
+["Z0428","Semantics","No field on path","A dotted path segment isn't a field of the preceding struct value."],
+["Z0429","Semantics","Cannot access field on type (path)","A dotted path tries field access on a non-struct value."],
+["Z0430","Semantics","Wrong argument count (function)","A function call's argument count doesn't match its signature."],
+["Z0431","Semantics","Wrong argument count (method)","A method call's argument count doesn't match (excluding the receiver)."],
+["Z0432","Semantics","No method on type","The receiver type has no such method — check <a href=\"../reference/methods.html\">builtin methods</a> or define it in an <code>impl</code> block."],
+["Z0440","Semantics","Type mismatch","<code>expected T, found U</code> — the core type error. Check annotations, argument types, and return types; <code>dyn</code> suppresses it."],
+["Z0441","Semantics","Condition must be bool","<code>if</code>/<code>while</code>/<code>&amp;&amp;</code>/<code>||</code> operand isn't <code>bool</code>. Zedora has no truthy coercion — write <code>x != 0</code>."],
+["Z0442","Semantics","Must be integer type","An operation (index, shift, bitwise, repeat count) required an integer and got something else."],
+["Z0443","Semantics","Operator not defined for types","Arithmetic (<code>+</code> <code>-</code> <code>*</code> <code>/</code> <code>%</code>) applied to incompatible types. Strings support <code>+</code>/<code>*</code>; arrays support <code>+</code> only."],
+["Z0444","Semantics","Cannot compare types","<code>==</code>/<code>!=</code>/<code>&lt;</code>/<code>&gt;</code> applied to incompatible types (e.g. int vs string)."],
+["Z0445","Semantics","Bitwise operator requires integers","<code>&amp;</code> <code>|</code> <code>^</code> <code>&lt;&lt;</code> <code>&gt;&gt;</code> <code>~</code> need integer operands."]
+];
+
+(function () {
+  var tbody = document.querySelector("#diag-table tbody");
+  var input = document.getElementById("diag-filter");
+  var empty = document.getElementById("diag-empty");
+  function area(code) { return code.slice(1,3) === "01" ? "Lexer" : code.slice(1,3) === "02" ? "Parser" : code.slice(1,3) === "03" ? "Modules" : "Semantics"; }
+  function render(q) {
+    q = (q || "").toLowerCase();
+    var shown = 0;
+    tbody.innerHTML = "";
+    DIAGS.forEach(function (d) {
+      var hay = (d[0] + " " + d[2] + " " + d[3]).toLowerCase();
+      if (q && hay.indexOf(q) < 0) return;
+      shown++;
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td><code>" + d[0] + "</code></td><td>" + d[1] + "</td><td>" + d[2] + "</td><td>" + d[3] + "</td>";
+      tbody.appendChild(tr);
+    });
+    empty.style.display = shown ? "none" : "block";
+  }
+  render("");
+  input.addEventListener("input", function () { render(input.value); });
+})();
+</script>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

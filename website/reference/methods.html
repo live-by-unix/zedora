@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Builtin Methods — Zedora Docs</title>
+<meta name="description" content="All builtin methods in Zedora: string methods, array methods, tuple len, char methods, Option/Result helpers, and universal to_string.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Builtin Methods — Zedora Docs">
+<meta property="og:description" content="Method-call syntax for strings, arrays, chars, Option, Result, and every type.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Builtin Methods</h1>
+<p class="page-desc">Method-call syntax dispatched by the semantic analyzer — no imports needed. Verified against <code>builtin_method_ret</code> in <code>zsem</code>.</p>
+
+<h2 id="string">String methods</h2>
+<table>
+  <tr><th>Method</th><th>Args</th><th>Returns</th></tr>
+  <tr><td><code>len</code> / <code>length</code></td><td>0</td><td><code>int</code></td></tr>
+  <tr><td><code>is_empty</code></td><td>0</td><td><code>bool</code></td></tr>
+  <tr><td><code>contains</code></td><td>1 (substring)</td><td><code>bool</code></td></tr>
+  <tr><td><code>starts_with</code></td><td>1 (prefix)</td><td><code>bool</code></td></tr>
+  <tr><td><code>ends_with</code></td><td>1 (suffix)</td><td><code>bool</code></td></tr>
+  <tr><td><code>to_upper</code></td><td>0</td><td><code>string</code></td></tr>
+  <tr><td><code>to_lower</code></td><td>0</td><td><code>string</code></td></tr>
+  <tr><td><code>trim</code></td><td>0</td><td><code>string</code></td></tr>
+  <tr><td><code>repeat</code></td><td>1 (count)</td><td><code>string</code></td></tr>
+</table>
+
+<h2 id="array">Array methods</h2>
+<table>
+  <tr><th>Method</th><th>Args</th><th>Returns</th></tr>
+  <tr><td><code>len</code> / <code>length</code></td><td>0</td><td><code>int</code></td></tr>
+  <tr><td><code>is_empty</code></td><td>0</td><td><code>bool</code></td></tr>
+  <tr><td><code>push</code></td><td>1 (element)</td><td><code>void</code> — mutates</td></tr>
+  <tr><td><code>pop</code></td><td>0</td><td>element type</td></tr>
+  <tr><td><code>first</code></td><td>0</td><td><code>T?</code></td></tr>
+  <tr><td><code>last</code></td><td>0</td><td><code>T?</code></td></tr>
+  <tr><td><code>contains</code></td><td>1 (element)</td><td><code>bool</code></td></tr>
+  <tr><td><code>clear</code></td><td>0</td><td><code>void</code></td></tr>
+</table>
+
+<h2 id="tuple">Tuple methods</h2>
+<table>
+  <tr><th>Method</th><th>Args</th><th>Returns</th></tr>
+  <tr><td><code>len</code></td><td>0</td><td><code>int</code> — currently only defined for the empty tuple <code>()</code></td></tr>
+</table>
+
+<h2 id="char">Char methods</h2>
+<table>
+  <tr><th>Method</th><th>Args</th><th>Returns</th></tr>
+  <tr><td><code>to_upper</code> / <code>to_lower</code></td><td>0</td><td><code>char</code></td></tr>
+  <tr><td><code>is_digit</code>, <code>is_alpha</code>, <code>is_alnum</code>, <code>is_whitespace</code>, <code>is_upper</code>, <code>is_lower</code></td><td>0</td><td><code>bool</code></td></tr>
+</table>
+
+<h2 id="option-result">Option &amp; Result methods</h2>
+<table>
+  <tr><th>Receiver</th><th>Method</th><th>Args</th><th>Returns</th></tr>
+  <tr><td><code>Option&lt;T&gt;</code></td><td><code>is_some</code> / <code>is_none</code></td><td>0</td><td><code>bool</code></td></tr>
+  <tr><td><code>Option&lt;T&gt;</code></td><td><code>unwrap</code></td><td>0</td><td><code>T</code> (panics on None)</td></tr>
+  <tr><td><code>Option&lt;T&gt;</code></td><td><code>unwrap_or</code></td><td>1 (default)</td><td><code>T</code></td></tr>
+  <tr><td><code>Result&lt;T,E&gt;</code></td><td><code>is_ok</code> / <code>is_err</code></td><td>0</td><td><code>bool</code></td></tr>
+  <tr><td><code>Result&lt;T,E&gt;</code></td><td><code>unwrap</code></td><td>0</td><td><code>T</code> (panics on Err)</td></tr>
+  <tr><td><code>Result&lt;T,E&gt;</code></td><td><code>unwrap_or</code></td><td>1 (default)</td><td><code>T</code></td></tr>
+</table>
+
+<h2 id="universal">Universal methods</h2>
+<table>
+  <tr><th>Method</th><th>Args</th><th>Returns</th><th>Note</th></tr>
+  <tr><td><code>to_string</code> / <code>str</code> / <code>stringify</code></td><td>0</td><td><code>string</code></td><td>Works on <strong>every</strong> type — ints, arrays, structs, enums, …</td></tr>
+</table>
+
+<h2 id="custom">Custom methods</h2>
+<p>Methods you define in <code>impl</code> blocks take precedence lookup on struct/enum receivers; builtin methods apply to primitives and containers. Calling a nonexistent method gives <code>Z0432: no method 'x' on T</code>; wrong argument count gives <code>Z0431</code>.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

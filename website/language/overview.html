@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Language Overview — Zedora Docs</title>
+<meta name="description" content="What Zedora is: design goals, implemented features, partially implemented features, and planned features — verified against the compiler source.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Language Overview — Zedora Docs">
+<meta property="og:description" content="Zedora's design and honest feature status.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Language Overview</h1>
+<p class="page-desc">Zedora is a statically typed, ahead-of-time compiled systems language with a complete Rust toolchain. This page summarizes what the language does today — see <a href="../status.html">Development Status</a> for the authoritative matrix.</p>
+
+<h2 id="design">Design goals</h2>
+<ul>
+  <li><strong>Readable syntax</strong> — curly-brace blocks, optional semicolons, string interpolation, closures with <code>|x| ...</code> syntax.</li>
+  <li><strong>Native performance</strong> — compiles to LLVM IR and links real executables via <code>clang</code>; no interpreter in the hot path.</li>
+  <li><strong>Practical types</strong> — structs, enums with payloads, pattern matching, <code>Option</code>/<code>Result</code>, generics syntax.</li>
+  <li><strong>Good diagnostics</strong> — stable error codes, source snippets, and suggestions.</li>
+  <li><strong>Real tooling</strong> — CLI, package manager (<code>zpm</code>), doc generator (<code>zdoc</code>), language server (<code>zedora-lsp</code>).</li>
+</ul>
+
+<h2 id="implemented">Implemented and working</h2>
+<table>
+  <tr><th>Area</th><th>Status</th><th>Notes</th></tr>
+  <tr><td>Lexer / parser</td><td>Implemented</td><td>Full token set, Pratt expression parser, recovery</td></tr>
+  <tr><td>Semantic analysis</td><td>Implemented</td><td>Scopes, imports, type checking, builtin dispatch</td></tr>
+  <tr><td><code>let</code>/<code>var</code>/<code>const</code></td><td>Implemented</td><td>Optional type annotations, inference</td></tr>
+  <tr><td>Primitive types</td><td>Implemented</td><td>All integer widths parse; runtime is i64</td></tr>
+  <tr><td>Functions, recursion, closures</td><td>Implemented</td><td>Closures capture enclosing locals persistently</td></tr>
+  <tr><td>Control flow</td><td>Implemented</td><td><code>if/else</code>, <code>while</code>, <code>for..in</code>, <code>loop</code>, <code>break/continue</code>, <code>defer</code></td></tr>
+  <tr><td>Arrays, tuples, strings, slicing</td><td>Implemented</td><td>Indexing, methods, <code>s[a..b]</code> forms</td></tr>
+  <tr><td>Structs + <code>impl</code> methods</td><td>Implemented</td><td><code>self</code> receiver, field access</td></tr>
+  <tr><td>Enums + <code>match</code></td><td>Implemented</td><td>Payload variants, or-patterns</td></tr>
+  <tr><td><code>Option</code>/<code>Result</code>/<code>?</code></td><td>Implemented</td><td><code>Some/None/Ok/Err</code>, unwrap helpers</td></tr>
+  <tr><td>Modules &amp; imports</td><td>Implemented</td><td>Dotted paths, <code>as</code> aliases, <code>{ }</code> selection</td></tr>
+  <tr><td>Native AOT backend</td><td>Implemented</td><td>LLVM IR → clang → executable</td></tr>
+  <tr><td>Tree-walking VM</td><td>Implemented</td><td>Powers <code>zedora check</code>/<code>test</code></td></tr>
+</table>
+
+<h2 id="partial">Partially implemented</h2>
+<ul>
+  <li><strong>Generics</strong> — <code>Name&lt;T&gt;</code> syntax parses and is partially checked, but there is no monomorphization; generic code does not specialize per type argument.</li>
+  <li><strong>Traits</strong> — <code>trait</code>/<code>interface</code> declarations and <code>impl Trait for Type</code> blocks parse, but trait dispatch is not implemented in the backends.</li>
+  <li><strong>Classes</strong> — <code>class</code> parses into the struct representation (<code>is_class</code> flag); there is no separate class semantics (no constructors, inheritance, or virtual dispatch).</li>
+  <li><strong>References</strong> — <code>&amp;T</code>, <code>*</code>, <code>ref</code>, <code>mut</code> parameters parse; pointer/reference semantics are not fully implemented.</li>
+  <li><strong>Type suffixes</strong> — <code>i8..i128</code>, <code>u8..u128</code>, <code>f32</code> are accepted syntactically, but runtime arithmetic treats all integers as <code>i64</code>.</li>
+</ul>
+
+<h2 id="planned">Planned / not implemented</h2>
+<ul>
+  <li><strong>Ownership &amp; borrow checking</strong> — no move/borrow semantics yet. Values behave like garbage-collected or runtime-managed values; see <a href="memory-model.html">Memory Model</a>.</li>
+  <li><strong>Async/await</strong> — <code>async</code>/<code>await</code> parse, but the semantic analyzer reports <code>Z0424: async/await is not yet implemented</code>.</li>
+  <li><strong>Monomorphized generics &amp; trait dispatch</strong> — roadmap items.</li>
+  <li><strong>Concurrency</strong> — no threads, channels, or async runtime exist yet.</li>
+</ul>
+
+<h2 id="hello">Hello World</h2>
+<pre class="code" data-lang="zda"><code>func main() {
+    println("Hello, world!")
+}</code></pre>
+<p>Every Zedora program has a <code>main()</code> function. Build and run it with <code>zedora run</code> — see the <a href="../getting-started/quickstart.html">Quickstart</a>.</p>
+
+<h2 id="tour">Take the tour</h2>
+<p>The <a href="lexical-structure.html">lexical structure</a>, <a href="types.html">type system</a>, and every language feature have dedicated pages in the sidebar under <strong>Language</strong>. The canonical one-page syntax summary lives in the repository at <code>docs/language-spec.md</code>.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

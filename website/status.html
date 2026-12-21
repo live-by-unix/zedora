@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Development Status — Zedora Docs</title>
+<meta name="description" content="Honest status of Zedora 1.0.6: verified working features, partial implementations, known bugs, and the roadmap.">
+<meta name="site-prefix" content="./">
+<meta property="og:title" content="Development Status — Zedora Docs">
+<meta property="og:description" content="What works, what's partial, and what's planned in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="assets/css/style.css">
+<link rel="icon" href="assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Development Status</h1>
+<p class="page-desc">The honest, current state of Zedora — mirroring <code>DEVELOPMENT_STATUS.md</code> in the repository. Version documented: <strong>1.0.6</strong>.</p>
+
+<h2 id="verified">Verified working</h2>
+<ul>
+  <li>Full compiler pipeline: lexer → parser → semantic analysis → LLVM IR → clang → native executable</li>
+  <li>Tree-walking VM powering <code>zedora check</code> and <code>zedora test</code></li>
+  <li><code>let</code>/<code>var</code>/<code>const</code>, functions, recursion, closures with persistent captures</li>
+  <li>Structs + <code>impl</code> methods, enums + <code>match</code> with payloads, or-patterns</li>
+  <li>Arrays, tuples, strings, slicing (<code>s[a..b]</code> forms, negative bounds)</li>
+  <li>String interpolation <code>"{expr}"</code>, deep structural equality</li>
+  <li><code>Option</code>/<code>Result</code>, <code>?</code> propagation, unwrap helpers</li>
+  <li>Modules &amp; imports including <code>std.math</code>/<code>std.string</code>/<code>std.convert</code></li>
+  <li>Toolchain: <code>zpm</code>, <code>zdoc</code>, <code>zedora-lsp</code>, VS Code + Zed extensions</li>
+</ul>
+
+<h2 id="partial">Partially implemented</h2>
+<ul>
+  <li><strong>Generics</strong> — syntax and partial checking; no monomorphization</li>
+  <li><strong>Traits/interfaces</strong> — declarations and <code>impl Trait for Type</code> parse; no dispatch</li>
+  <li><strong>Classes</strong> — parse as structs; no constructors/inheritance/virtuals</li>
+  <li><strong>References/pointers</strong> — <code>&amp;T</code>, <code>ref</code>, <code>mut</code> parse; limited backend support</li>
+  <li><strong>Integer widths</strong> — <code>i8..i128</code>/<code>u8..u128</code> accepted; runtime arithmetic is i64</li>
+</ul>
+
+<h2 id="not-yet">Not implemented</h2>
+<ul>
+  <li>Ownership &amp; borrow checking</li>
+  <li>Async/await backends (rejected with <code>Z0424</code>)</li>
+  <li>Generics monomorphization, trait dispatch</li>
+  <li>Concurrency primitives</li>
+  <li><code>zedora lint</code>, <code>zedora doc</code> subcommands (roadmap)</li>
+</ul>
+
+<h2 id="known-issues">Known issues</h2>
+<ul>
+  <li>Closures have persistent mutable captures (by design for now); each loop iteration snapshots correctly</li>
+  <li>String slicing is byte-based natively, char-based in the VM (identical for ASCII)</li>
+  <li>Builtin method argument <em>types</em> aren't fully checked (count is)</li>
+  <li><code>zrt_truthy</code> declared <code>i1</code> in IR while C returns i64 0/1 — works because values are 0/1</li>
+  <li>Non-blocking dead-code warnings exist in zsem/zgen/zvm</li>
+</ul>
+
+<h2 id="versions">Versioning</h2>
+<p>The toolchain reports <code>1.0.6</code> (<code>zedora version</code>). See <a href="https://github.com/live-by-unix/zedora/blob/main/CHANGELOG.md">CHANGELOG.md</a> for release history.</p>
+</article></main>
+<script src="assets/js/search-index.js"></script>
+<script src="assets/js/highlight.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

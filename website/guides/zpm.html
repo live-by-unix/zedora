@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Using zpm — Zedora Docs</title>
+<meta name="description" content="The zpm package manager: init, add, remove, install, update, list, tree, outdated, info, search, publish, audit, clean, doctor — manifests, lockfiles, and registries.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Using zpm — Zedora Docs">
+<meta property="og:description" content="Zedora package manager reference.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Using zpm</h1>
+<p class="page-desc">The Zedora package manager (<code>zpm</code>) manages dependencies declared in <code>Zedora.toml</code>. Packages are <code>.zda</code> source archives described by manifests.</p>
+
+<h2 id="commands">Commands</h2>
+<table>
+  <tr><th>Command</th><th>Purpose</th></tr>
+  <tr><td><code>zpm init [name]</code></td><td>Create a <code>Zedora.toml</code> (uses directory name or arg; fails if one exists)</td></tr>
+  <tr><td><code>zpm add &lt;pkg&gt;[@ver]</code></td><td>Add a dependency with optional version constraint</td></tr>
+  <tr><td><code>zpm remove &lt;pkg&gt;</code></td><td>Remove a dependency</td></tr>
+  <tr><td><code>zpm install</code></td><td>Install locked dependencies</td></tr>
+  <tr><td><code>zpm update</code></td><td>Update dependencies to latest compatible versions</td></tr>
+  <tr><td><code>zpm list</code></td><td>List installed dependencies</td></tr>
+  <tr><td><code>zpm tree</code></td><td>Show the dependency tree</td></tr>
+  <tr><td><code>zpm outdated</code></td><td>Show dependencies with newer versions available</td></tr>
+  <tr><td><code>zpm info &lt;pkg&gt;</code></td><td>Show package metadata from the registry</td></tr>
+  <tr><td><code>zpm search &lt;query&gt;</code></td><td>Search the registry</td></tr>
+  <tr><td><code>zpm publish</code></td><td>Publish the current package (bearer token)</td></tr>
+  <tr><td><code>zpm audit</code></td><td>Check dependencies for known advisories</td></tr>
+  <tr><td><code>zpm clean</code></td><td>Clear the local package cache</td></tr>
+  <tr><td><code>zpm doctor</code></td><td>Check zpm installation health</td></tr>
+  <tr><td><code>zpm version</code></td><td>Print version</td></tr>
+</table>
+
+<h2 id="manifest">Zedora.toml format</h2>
+<pre class="code" data-lang="console"><code>[package]
+name = "my-app"
+version = "0.1.0"
+description = "..."
+license = "BSD-3-Clause"
+authors = ["you"]
+repository = "https://github.com/you/my-app"
+keywords = ["zedora"]
+edition = "2021"
+
+[dependencies]
+some-lib = "^1.0"
+
+[dev-dependencies]
+test-util = "0.2"</code></pre>
+<p>Versions use semver constraints. A lockfile records resolved versions and checksums for reproducible installs.</p>
+
+<h2 id="registry">Registry</h2>
+<p>The default registry is <code>https://registry.zedora.dev</code>, overridable with <code>ZPM_REGISTRY</code>. The cache directory is <code>$ZPM_CACHE</code> or the default under your home directory. A registry is any HTTP endpoint implementing the search/package/download/publish API described in the zpm source.</p>
+
+<h2 id="workflow">Typical workflow</h2>
+<pre class="code" data-lang="console"><code>zpm init my-app && cd my-app
+zpm add std-extra
+zpm install
+zedora run
+zpm outdated
+zpm publish        # when ready</code></pre>
+
+<div class="note"><code>zedora new</code> already creates a minimal <code>Zedora.toml</code>; use <code>zpm init</code> in existing directories or to add the extended fields.</div>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

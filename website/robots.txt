@@ -1,3 +1,4 @@
 User-agent: *
 Allow: /
-Sitemap: https://zedora.dev/sitemap.xml
+
+Sitemap: sitemap.xml

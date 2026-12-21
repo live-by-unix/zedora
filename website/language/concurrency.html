@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concurrency — Zedora Docs</title>
+<meta name="description" content="Concurrency status in Zedora: async/await is parsed but rejected, no threads or channels exist yet. What works today and what's planned.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Concurrency — Zedora Docs">
+<meta property="og:description" content="Async, await, and concurrency support status in Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Concurrency</h1>
+<p class="page-desc">There is no concurrency in Zedora today. This page documents exactly what exists so you don't design around features that aren't there.</p>
+
+<h2 id="status">Current status</h2>
+<table>
+  <tr><th>Feature</th><th>Status</th></tr>
+  <tr><td><code>async</code> functions</td><td>Parsed; semantic analysis rejects with <code>Z0424: async/await is not yet implemented</code></td></tr>
+  <tr><td><code>await</code> expressions</td><td>Parsed; same rejection</td></tr>
+  <tr><td>Threads / spawn</td><td>Not implemented</td></tr>
+  <tr><td>Channels / actors</td><td>Not implemented</td></tr>
+  <tr><td>Atomics / locks</td><td>Not implemented (<code>lock</code> is a reserved keyword only)</td></tr>
+  <tr><td>SIMD / vector types</td><td>Not implemented</td></tr>
+</table>
+
+<h2 id="workarounds">What works today</h2>
+<ul>
+  <li><strong>Recursion and iteration</strong> cover CPU-bound work; the native backend produces optimized machine code via LLVM.</li>
+  <li><strong>Closures</strong> give you first-class function values for callbacks and pipelines.</li>
+  <li><strong>Processes</strong> — since Zedora compiles to native executables, you can parallelize by running multiple processes and coordinating via files, sockets, or pipes using whatever OS facilities you wrap yourself (there is no stdlib networking yet).</li>
+</ul>
+
+<h2 id="roadmap">Roadmap</h2>
+<p>Async/await backends and concurrency primitives are listed as in-progress in <a href="https://github.com/live-by-unix/zedora/blob/main/DEVELOPMENT_STATUS.md">DEVELOPMENT_STATUS.md</a>. No design is finalized; treat any concurrency API as speculative.</p>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

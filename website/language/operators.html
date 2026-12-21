@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operators &amp; Expressions — Zedora Docs</title>
+<meta name="description" content="Zedora operators and precedence: arithmetic, comparison, logical, bitwise, assignment, ranges, slicing, ?, ??, as casts, unary operators, and postfix expressions.">
+<meta name="site-prefix" content="../">
+<meta property="og:title" content="Operators &amp; Expressions — Zedora Docs">
+<meta property="og:description" content="Full operator reference and precedence table for Zedora.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="../assets/css/style.css">
+<link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
+</head>
+<body>
+<main id="zd-content"><article>
+<h1>Operators &amp; Expressions</h1>
+<p class="page-desc">Every operator Zedora's parser recognizes, with exact precedence (verified against <code>crates/zparse</code>).</p>
+
+<h2 id="precedence">Precedence table</h2>
+<p>Higher binding power binds tighter. Assignment is right-associative; ranges are the lowest-precedence infix operators.</p>
+<table>
+  <tr><th>Precedence</th><th>Operators</th><th>Associativity</th><th>Meaning</th></tr>
+  <tr><td>lowest</td><td><code>..</code> <code>..=</code></td><td>left</td><td>Range (also slice bounds inside <code>[]</code>)</td></tr>
+  <tr><td>1</td><td><code>= += -= *= /= %=</code></td><td>right</td><td>Assignment</td></tr>
+  <tr><td>10–11</td><td><code>||</code> <code>or</code> <code>orelse</code></td><td>left</td><td>Logical or (short-circuit)</td></tr>
+  <tr><td>15–16</td><td><code>??</code></td><td>left</td><td>Null-coalescing</td></tr>
+  <tr><td>20–21</td><td><code>&amp;&amp;</code> <code>and</code> <code>andalso</code></td><td>left</td><td>Logical and (short-circuit)</td></tr>
+  <tr><td>25–26</td><td><code>|</code></td><td>left</td><td>Bitwise or</td></tr>
+  <tr><td>30–31</td><td><code>^</code></td><td>left</td><td>Bitwise xor</td></tr>
+  <tr><td>35–36</td><td><code>&amp;</code></td><td>left</td><td>Bitwise and</td></tr>
+  <tr><td>40–41</td><td><code>==</code> <code>!=</code></td><td>left</td><td>Equality (deep for aggregates)</td></tr>
+  <tr><td>42–43</td><td><code>is</code> <code>isnot</code></td><td>left</td><td>Type test</td></tr>
+  <tr><td>45–46</td><td><code>&lt; &lt;= &gt; &gt;=</code></td><td>left</td><td>Ordering</td></tr>
+  <tr><td>50–51</td><td><code>&lt;&lt; &gt;&gt;</code></td><td>left</td><td>Shifts</td></tr>
+  <tr><td>60–61</td><td><code>+ -</code></td><td>left</td><td>Add / subtract (also string &amp; array concat)</td></tr>
+  <tr><td>70–71</td><td><code>* / %</code></td><td>left</td><td>Multiply / divide / remainder</td></tr>
+</table>
+
+<h2 id="arithmetic">Arithmetic</h2>
+<pre class="code" data-lang="zda"><code>a + b    a - b    a * b    a / b    a % b</code></pre>
+<ul>
+  <li>Numeric operands promote per <a href="types.html#numeric">numeric promotion</a> rules.</li>
+  <li><code>+</code> also concatenates strings (<code>"a" + "b"</code>) and arrays (<code>[1] + [2]</code>).</li>
+  <li><code>*</code> repeats strings: <code>"ab" * 3</code> → <code>"ababab"</code>; <code>2 * "xy"</code> → <code>"xyxy"</code>.</li>
+  <li>Division and modulo by zero trap at runtime.</li>
+</ul>
+
+<h2 id="comparison">Comparison and equality</h2>
+<pre class="code" data-lang="zda"><code>a == b    a != b    a &lt; b    a &lt;= b    a &gt; b    a &gt;= b</code></pre>
+<ul>
+  <li>Numbers, bools, chars, and strings compare directly.</li>
+  <li><code>==</code>/<code>!=</code> on arrays, tuples, structs, and enums compare <strong>structurally</strong> (deep, depth-capped; reference cycles degrade to identity).</li>
+  <li>Incomparable type pairs produce <code>Z0444: cannot compare</code>.</li>
+</ul>
+
+<h2 id="logical">Logical operators</h2>
+<pre class="code" data-lang="zda"><code>a &amp;&amp; b    // and — short-circuits
+a || b    // or  — short-circuits
+!a        // not</code></pre>
+<p>Operands must be <code>bool</code> (<code>Z0441</code>). There is no truthy coercion of ints or strings in conditions — write explicit comparisons. Word forms <code>and</code>/<code>andalso</code>/<code>or</code>/<code>orelse</code>/<code>not</code> are aliases.</p>
+
+<h2 id="bitwise">Bitwise operators</h2>
+<pre class="code" data-lang="zda"><code>a &amp; b    a | b    a ^ b    ~a    a &lt;&lt; n    a &gt;&gt; n</code></pre>
+<p>All require integer operands (<code>Z0445</code> otherwise).</p>
+
+<h2 id="ranges">Ranges and slicing</h2>
+<pre class="code" data-lang="zda"><code>for i in 0..10 { }        // half-open range
+for i in 0..=10 { }       // inclusive range
+
+s[1..4]    s[1..]    s[..4]    s[..]    s[1..=4]   // slicing
+s[-3..]    // negative bounds count from the end</code></pre>
+<p>Ranges are iterable values usable in <code>for</code>. Inside index brackets, <code>..</code>/<code>..=</code> become slice bounds. An open-ended range outside <code>[]</code> is an error (<code>Z0426</code>).</p>
+
+<h2 id="postfix">Postfix operators</h2>
+<table>
+  <tr><th>Syntax</th><th>Meaning</th></tr>
+  <tr><td><code>expr?</code></td><td>Propagate <code>Err</code>/<code>None</code> from a <code>Result</code>/<code>Option</code>; unwrap the success value otherwise. Requires the enclosing function to return a compatible type.</td></tr>
+  <tr><td><code>expr as T</code></td><td>Cast to type <code>T</code> (see <a href="types.html#casts">casts</a>).</td></tr>
+  <tr><td><code>expr.await</code> / <code>await expr</code></td><td>Parsed; <code>async/await</code> is not implemented (<code>Z0424</code>).</td></tr>
+  <tr><td><code>expr.field</code>, <code>expr[i]</code>, <code>expr(args)</code>, <code>expr.m(args)</code></td><td>Field access, indexing, calls, method calls</td></tr>
+</table>
+
+<h2 id="unary">Unary operators</h2>
+<pre class="code" data-lang="zda"><code>-x      // numeric negation (Z0411 if non-numeric)
+!x      // boolean not
+~x      // bitwise not — integers only (Z0412)
+*x      // dereference — parsed; limited support
+&amp;x     // reference-of — parsed; limited support</code></pre>
+
+<h2 id="misc-expr">Other expression forms</h2>
+<table>
+  <tr><th>Form</th><th>Example</th></tr>
+  <tr><td>Array literal</td><td><code>[1, 2, 3]</code>, <code>[]</code> (needs annotation)</td></tr>
+  <tr><td>Tuple literal</td><td><code>(1, "a")</code>, single-element needs trailing comma: <code>(1,)</code></td></tr>
+  <tr><td>Struct literal</td><td><code>Point { x: 3, y: 4 }</code></td></tr>
+  <tr><td>Enum literal</td><td><code>Shape::Circle(7)</code> or bare <code>Circle(7)</code>, <code>None</code>, <code>Some(1)</code>, <code>Ok(v)</code>, <code>Err(e)</code></td></tr>
+  <tr><td>Closure</td><td><code>|x: int| x * 2</code>, <code>(|x| { ... })</code></td></tr>
+  <tr><td>Parenthesized</td><td><code>(a + b) * c</code></td></tr>
+  <tr><td><code>typeof(e)</code></td><td>Static type name as string</td></tr>
+  <tr><td><code>sizeof(T)</code></td><td>Size of a <code>ZVal</code> (16 bytes) as int</td></tr>
+  <tr><td><code>null</code></td><td>Null literal</td></tr>
+</table>
+</article></main>
+<script src="../assets/js/search-index.js"></script>
+<script src="../assets/js/highlight.js"></script>
+<script src="../assets/js/site.js"></script>
+</body>
+</html>

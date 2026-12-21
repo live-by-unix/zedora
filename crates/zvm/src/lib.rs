@@ -823,11 +823,7 @@ impl<'p> Vm<'p> {
                 }
                 self.call_sig(*func_sig, &vs)
             }
-            TExprKind::Field {
-                recv,
-                field,
-                name,
-            } => {
+            TExprKind::Field { recv, field, name } => {
                 let r = self.expr(recv);
                 match r {
                     V::Strukt(s) => {
@@ -1383,7 +1379,11 @@ impl<'p> Vm<'p> {
                 // char predicates only exist under the `bc.` prefix
                 let prefix = if matches!(
                     m.as_str(),
-                    "is_digit" | "is_alpha" | "is_alnum" | "is_whitespace" | "is_upper"
+                    "is_digit"
+                        | "is_alpha"
+                        | "is_alnum"
+                        | "is_whitespace"
+                        | "is_upper"
                         | "is_lower"
                 ) {
                     "bc."

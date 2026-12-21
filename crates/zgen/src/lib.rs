@@ -1005,13 +1005,21 @@ impl<'a> Gen<'a> {
             "spawn" => {
                 let f = args.first().cloned().unwrap_or_else(|| self.zero_zval());
                 let r = self.fresh();
-                let _ = writeln!(self.out, "  %v{} = call {} @zrt_spawn({} {})", r, ZVAL, ZVAL, f);
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = call {} @zrt_spawn({} {})",
+                    r, ZVAL, ZVAL, f
+                );
                 format!("%v{}", r)
             }
             "join" => {
                 let h = args.first().cloned().unwrap_or_else(|| self.zero_zval());
                 let r = self.fresh();
-                let _ = writeln!(self.out, "  %v{} = call {} @zrt_join({} {})", r, ZVAL, ZVAL, h);
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = call {} @zrt_join({} {})",
+                    r, ZVAL, ZVAL, h
+                );
                 format!("%v{}", r)
             }
             "exit" => {
@@ -1087,11 +1095,7 @@ impl<'a> Gen<'a> {
             let n = rest.len();
             let (arrp, aptr) = if n > 0 {
                 let arr = self.fresh();
-                let _ = writeln!(
-                    self.out,
-                    "  %v{} = alloca [{} x {}]",
-                    arr, n, ZVAL
-                );
+                let _ = writeln!(self.out, "  %v{} = alloca [{} x {}]", arr, n, ZVAL);
                 for (i, a) in rest.iter().enumerate() {
                     let slot = self.fresh();
                     let _ = writeln!(

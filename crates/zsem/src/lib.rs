@@ -1085,8 +1085,7 @@ impl<'a> Context<'a> {
                             ),
                         ));
                     } else {
-                        for (i, (wp, gp)) in tm.params.iter().zip(sig.params.iter()).enumerate()
-                        {
+                        for (i, (wp, gp)) in tm.params.iter().zip(sig.params.iter()).enumerate() {
                             if !type_compatible(wp, &gp.1) {
                                 self.diags.error(Diagnostic::error(
                                     fidx,
@@ -3874,10 +3873,7 @@ fn subst_ty(ty: &Type, map: &HashMap<String, Type>) -> Type {
         Type::Array(t) => Type::Array(Box::new(subst_ty(t, map))),
         Type::Tuple(ts) => Type::Tuple(ts.iter().map(|t| subst_ty(t, map)).collect()),
         Type::Option(t) => Type::Option(Box::new(subst_ty(t, map))),
-        Type::Result(a, b) => Type::Result(
-            Box::new(subst_ty(a, map)),
-            Box::new(subst_ty(b, map)),
-        ),
+        Type::Result(a, b) => Type::Result(Box::new(subst_ty(a, map)), Box::new(subst_ty(b, map))),
         Type::Fn(ps, r) => Type::Fn(
             ps.iter().map(|t| subst_ty(t, map)).collect(),
             Box::new(subst_ty(r, map)),
@@ -4000,9 +3996,7 @@ fn subst_pat_ty(p: &mut TPat, map: &HashMap<String, Type>) {
     match p {
         TPat::Bind { ty, .. } => *ty = subst_ty(ty, map),
         TPat::Tuple(ps) => ps.iter_mut().for_each(|x| subst_pat_ty(x, map)),
-        TPat::Struct { fields, .. } => {
-            fields.iter_mut().for_each(|(_, x)| subst_pat_ty(x, map))
-        }
+        TPat::Struct { fields, .. } => fields.iter_mut().for_each(|(_, x)| subst_pat_ty(x, map)),
         TPat::Enum { fields, .. } => fields.iter_mut().for_each(|x| subst_pat_ty(x, map)),
         TPat::Or(ps) => ps.iter_mut().for_each(|x| subst_pat_ty(x, map)),
         TPat::Range(lo, hi) => {
@@ -4271,9 +4265,9 @@ fn visit_stmt_exprs_mut(s: &mut TStmt, f: &mut impl FnMut(&mut TExpr)) {
 fn visit_pat_exprs_mut(p: &mut TPat, f: &mut impl FnMut(&mut TExpr)) {
     match p {
         TPat::Tuple(ps) => ps.iter_mut().for_each(|x| visit_pat_exprs_mut(x, f)),
-        TPat::Struct { fields, .. } => {
-            fields.iter_mut().for_each(|(_, x)| visit_pat_exprs_mut(x, f))
-        }
+        TPat::Struct { fields, .. } => fields
+            .iter_mut()
+            .for_each(|(_, x)| visit_pat_exprs_mut(x, f)),
         TPat::Enum { fields, .. } => fields.iter_mut().for_each(|x| visit_pat_exprs_mut(x, f)),
         TPat::Or(ps) => ps.iter_mut().for_each(|x| visit_pat_exprs_mut(x, f)),
         TPat::Range(lo, hi) => {
@@ -4385,7 +4379,15 @@ pub fn monomorphize(prog: &mut TProgram) {
                     return;
                 }
                 if std::env::var("ZDEBUG_MONO").is_ok() {
-                    eprintln!("[mono] call to generic sig {} '{}' args={:?}", sig_idx, sig.name, arg_tys.iter().map(|t| t.display(&prog.registry)).collect::<Vec<_>>());
+                    eprintln!(
+                        "[mono] call to generic sig {} '{}' args={:?}",
+                        sig_idx,
+                        sig.name,
+                        arg_tys
+                            .iter()
+                            .map(|t| t.display(&prog.registry))
+                            .collect::<Vec<_>>()
+                    );
                 }
                 // Infer type arguments.
                 let mut map: HashMap<String, Type> = HashMap::new();
@@ -4507,10 +4509,8 @@ fn resolve_dyn_field(e: &mut TExpr, reg: &Registry) {
         if *field == usize::MAX {
             if let Type::Struct(sid) = &recv.ty {
                 let sfields = &reg.structs[*sid as usize].fields;
-                if let Some((idx, (_, fty))) = sfields
-                    .iter()
-                    .enumerate()
-                    .find(|(_, (n, _))| n == name)
+                if let Some((idx, (_, fty))) =
+                    sfields.iter().enumerate().find(|(_, (n, _))| n == name)
                 {
                     fix = Some((idx, fty.clone()));
                 }
@@ -4537,7 +4537,9 @@ fn resolve_dyn_call(e: &mut TExpr, reg: &Registry) {
     if !is_dyn {
         return;
     }
-    let TExprKind::Call { args, .. } = &e.kind else { return };
+    let TExprKind::Call { args, .. } = &e.kind else {
+        return;
+    };
     if args.len() < 2 {
         return;
     }
@@ -4558,14 +4560,20 @@ fn resolve_dyn_call(e: &mut TExpr, reg: &Registry) {
     } else {
         &reg.enums[id as usize].methods
     };
-    let Some(&si) = methods.iter().find(|&&si| {
-        reg.funcs.get(si).map(|s| s.name == mname).unwrap_or(false)
-    }) else {
+    let Some(&si) = methods
+        .iter()
+        .find(|&&si| reg.funcs.get(si).map(|s| s.name == mname).unwrap_or(false))
+    else {
         return;
     };
     let ret = reg.funcs[si].ret.clone();
     if std::env::var("ZDEBUG_MONO").is_ok() {
-        eprintln!("[mono] dyn call '{}' on {} -> sig {}", mname, rty.display(reg), si);
+        eprintln!(
+            "[mono] dyn call '{}' on {} -> sig {}",
+            mname,
+            rty.display(reg),
+            si
+        );
     }
     e.kind = TExprKind::MethodCall {
         recv: Box::new(recv),
@@ -4655,11 +4663,7 @@ pub fn ownership_check(prog: &TProgram, diags: &mut Diagnostics) {
 }
 
 fn own_func(prog: &TProgram, f: &TFunc, diags: &mut Diagnostics) {
-    let file_idx = prog
-        .modules
-        .get(f.module)
-        .map(|m| m.file_idx)
-        .unwrap_or(0);
+    let file_idx = prog.modules.get(f.module).map(|m| m.file_idx).unwrap_or(0);
     let mut oc = OwnFn {
         prog,
         file_idx,
@@ -4682,7 +4686,11 @@ fn own_func(prog: &TProgram, f: &TFunc, diags: &mut Diagnostics) {
     oc.block(&f.body);
 }
 
-fn collect_bindings(b: &TBlock, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+fn collect_bindings(
+    b: &TBlock,
+    slots: &mut HashMap<u32, (Type, bool, String)>,
+    init: &mut HashMap<u32, InitState>,
+) {
     for s in &b.stmts {
         match &s.kind {
             TStmtKind::Let {
@@ -4739,7 +4747,11 @@ fn collect_bindings(b: &TBlock, slots: &mut HashMap<u32, (Type, bool, String)>, 
 
 /// Scan a statement's expressions for nested blocks/matches that declare
 /// bindings (block expressions, match expressions).
-fn collect_stmt_exprs(s: &TStmt, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+fn collect_stmt_exprs(
+    s: &TStmt,
+    slots: &mut HashMap<u32, (Type, bool, String)>,
+    init: &mut HashMap<u32, InitState>,
+) {
     match &s.kind {
         TStmtKind::Let { init: ie, .. } => {
             if let Some(i) = ie {
@@ -4756,7 +4768,9 @@ fn collect_stmt_exprs(s: &TStmt, slots: &mut HashMap<u32, (Type, bool, String)>,
         }
         TStmtKind::For { iter, .. } => collect_expr_bindings(iter, slots, init),
         TStmtKind::Return(Some(e)) => collect_expr_bindings(e, slots, init),
-        TStmtKind::Match { scrutinee, arms, .. } => {
+        TStmtKind::Match {
+            scrutinee, arms, ..
+        } => {
             collect_expr_bindings(scrutinee, slots, init);
             for a in arms {
                 if let Some(g) = &a.guard {
@@ -4768,7 +4782,11 @@ fn collect_stmt_exprs(s: &TStmt, slots: &mut HashMap<u32, (Type, bool, String)>,
     }
 }
 
-fn collect_expr_bindings(e: &TExpr, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+fn collect_expr_bindings(
+    e: &TExpr,
+    slots: &mut HashMap<u32, (Type, bool, String)>,
+    init: &mut HashMap<u32, InitState>,
+) {
     match &e.kind {
         TExprKind::Block { block, tail } => {
             collect_bindings(block, slots, init);
@@ -4790,10 +4808,11 @@ fn collect_expr_bindings(e: &TExpr, slots: &mut HashMap<u32, (Type, bool, String
             collect_expr_bindings(then, slots, init);
             collect_expr_bindings(else_, slots, init);
         }
-        TExprKind::Unary { expr, .. } | TExprKind::Try(expr) | TExprKind::Await(expr)
-        | TExprKind::Cast { expr, .. } | TExprKind::Typeof(expr) => {
-            collect_expr_bindings(expr, slots, init)
-        }
+        TExprKind::Unary { expr, .. }
+        | TExprKind::Try(expr)
+        | TExprKind::Await(expr)
+        | TExprKind::Cast { expr, .. }
+        | TExprKind::Typeof(expr) => collect_expr_bindings(expr, slots, init),
         TExprKind::Binary { lhs, rhs, .. } => {
             collect_expr_bindings(lhs, slots, init);
             collect_expr_bindings(rhs, slots, init);
@@ -4815,7 +4834,9 @@ fn collect_expr_bindings(e: &TExpr, slots: &mut HashMap<u32, (Type, bool, String
             collect_expr_bindings(recv, slots, init);
             collect_expr_bindings(index, slots, init);
         }
-        TExprKind::Slice { recv, start, end, .. } => {
+        TExprKind::Slice {
+            recv, start, end, ..
+        } => {
             collect_expr_bindings(recv, slots, init);
             if let Some(s) = start {
                 collect_expr_bindings(s, slots, init);
@@ -4859,7 +4880,11 @@ fn collect_expr_bindings(e: &TExpr, slots: &mut HashMap<u32, (Type, bool, String
     }
 }
 
-fn collect_stmt_bindings(s: &TStmt, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+fn collect_stmt_bindings(
+    s: &TStmt,
+    slots: &mut HashMap<u32, (Type, bool, String)>,
+    init: &mut HashMap<u32, InitState>,
+) {
     match &s.kind {
         TStmtKind::If { then, else_, .. } => {
             collect_bindings(then, slots, init);
@@ -4885,19 +4910,23 @@ fn collect_stmt_bindings(s: &TStmt, slots: &mut HashMap<u32, (Type, bool, String
     collect_stmt_exprs(s, slots, init);
 }
 
-fn collect_pat_binds(p: &TPat, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+fn collect_pat_binds(
+    p: &TPat,
+    slots: &mut HashMap<u32, (Type, bool, String)>,
+    init: &mut HashMap<u32, InitState>,
+) {
     match p {
         TPat::Bind { name, ty, slot } => {
             slots.insert(*slot, (ty.clone(), false, name.clone()));
             init.insert(*slot, InitState::Live);
         }
         TPat::Tuple(ps) => ps.iter().for_each(|x| collect_pat_binds(x, slots, init)),
-        TPat::Struct { fields, .. } => {
-            fields.iter().for_each(|(_, x)| collect_pat_binds(x, slots, init))
-        }
-        TPat::Enum { fields, .. } => {
-            fields.iter().for_each(|x| collect_pat_binds(x, slots, init))
-        }
+        TPat::Struct { fields, .. } => fields
+            .iter()
+            .for_each(|(_, x)| collect_pat_binds(x, slots, init)),
+        TPat::Enum { fields, .. } => fields
+            .iter()
+            .for_each(|x| collect_pat_binds(x, slots, init)),
         TPat::Or(ps) => ps.iter().for_each(|x| collect_pat_binds(x, slots, init)),
         _ => {}
     }
@@ -4918,7 +4947,10 @@ impl<'a> OwnFn<'a> {
                 "Z0503",
                 format!(
                     "use of moved value `{}`",
-                    self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default()
+                    self.slots
+                        .get(&slot)
+                        .map(|s| s.2.clone())
+                        .unwrap_or_default()
                 ),
             ),
             InitState::Uninit => own_err(
@@ -4928,7 +4960,10 @@ impl<'a> OwnFn<'a> {
                 "Z0504",
                 format!(
                     "use of possibly-uninitialized variable `{}`",
-                    self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default()
+                    self.slots
+                        .get(&slot)
+                        .map(|s| s.2.clone())
+                        .unwrap_or_default()
                 ),
             ),
             InitState::Live => {}
@@ -4946,7 +4981,10 @@ impl<'a> OwnFn<'a> {
                 "Z0503",
                 format!(
                     "use of moved value `{}`",
-                    self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default()
+                    self.slots
+                        .get(&slot)
+                        .map(|s| s.2.clone())
+                        .unwrap_or_default()
                 ),
             ),
             InitState::Uninit => own_err(
@@ -4956,11 +4994,18 @@ impl<'a> OwnFn<'a> {
                 "Z0504",
                 format!(
                     "use of possibly-uninitialized variable `{}`",
-                    self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default()
+                    self.slots
+                        .get(&slot)
+                        .map(|s| s.2.clone())
+                        .unwrap_or_default()
                 ),
             ),
             InitState::Live => {
-                let name = self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default();
+                let name = self
+                    .slots
+                    .get(&slot)
+                    .map(|s| s.2.clone())
+                    .unwrap_or_default();
                 if self.borr_active(slot) {
                     own_err(
                         self.diags,
@@ -5006,7 +5051,10 @@ impl<'a> OwnFn<'a> {
                 self.file_idx,
                 span,
                 "Z0506",
-                format!("cannot borrow `{}` as shared because it is mutably borrowed", slot),
+                format!(
+                    "cannot borrow `{}` as shared because it is mutably borrowed",
+                    slot
+                ),
             );
             return;
         }
@@ -5017,7 +5065,11 @@ impl<'a> OwnFn<'a> {
     /// Check that `slot` may be assigned to (mutable, initialized-or-movable,
     /// not borrowed).
     fn check_assignable_slot(&mut self, slot: u32, span: Span) {
-        let name = self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default();
+        let name = self
+            .slots
+            .get(&slot)
+            .map(|s| s.2.clone())
+            .unwrap_or_default();
         let is_mut = self.slots.get(&slot).map(|s| s.1).unwrap_or(false);
         let st = self.init.get(&slot).copied().unwrap_or(InitState::Uninit);
         if st == InitState::Moved {
@@ -5098,12 +5150,7 @@ impl<'a> OwnFn<'a> {
     /// Returns true if the statement diverges (return/break/continue).
     fn stmt(&mut self, s: &TStmt) -> bool {
         match &s.kind {
-            TStmtKind::Let {
-                ty,
-                init,
-                slot,
-                ..
-            } => {
+            TStmtKind::Let { ty, init, slot, .. } => {
                 if let Some(i) = init {
                     self.expr_move(i);
                 }
@@ -5183,7 +5230,10 @@ impl<'a> OwnFn<'a> {
                 false
             }
             TStmtKind::For {
-                iter, body, var_slot, ..
+                iter,
+                body,
+                var_slot,
+                ..
             } => {
                 self.expr_read(iter);
                 self.init.insert(*var_slot, InitState::Live);
@@ -5278,12 +5328,8 @@ impl<'a> OwnFn<'a> {
     }
     fn join_state(&mut self, other: &State) {
         // pointwise join over union of slots
-        let keys: std::collections::HashSet<u32> = self
-            .init
-            .keys()
-            .chain(other.init.keys())
-            .copied()
-            .collect();
+        let keys: std::collections::HashSet<u32> =
+            self.init.keys().chain(other.init.keys()).copied().collect();
         for k in keys {
             let a = self.init.get(&k).copied().unwrap_or(InitState::Uninit);
             let b = other.init.get(&k).copied().unwrap_or(InitState::Uninit);
@@ -5382,7 +5428,10 @@ impl<'a> OwnFn<'a> {
                 }
             }
             TExprKind::MethodCall {
-                recv, args, func_sig, ..
+                recv,
+                args,
+                func_sig,
+                ..
             } => {
                 self.expr_ctx(recv, false); // self is always borrowed
                 let param_tys: Option<Vec<Type>> = if *func_sig == usize::MAX {
@@ -5491,9 +5540,7 @@ impl<'a> OwnFn<'a> {
                 }
             }
             TExprKind::Try(inner) | TExprKind::Await(inner) => self.expr_ctx(inner, true),
-            TExprKind::Cast { expr, .. } | TExprKind::Typeof(expr) => {
-                self.expr_ctx(expr, false)
-            }
+            TExprKind::Cast { expr, .. } | TExprKind::Typeof(expr) => self.expr_ctx(expr, false),
             TExprKind::Range { start, end, .. } => {
                 self.expr_ctx(start, false);
                 self.expr_ctx(end, false);
@@ -5541,12 +5588,10 @@ fn collect_pat_bind_list(p: &TPat, out: &mut Vec<(u32, Type, String)>) {
     match p {
         TPat::Bind { name, ty, slot } => out.push((*slot, ty.clone(), name.clone())),
         TPat::Tuple(ps) => ps.iter().for_each(|x| collect_pat_bind_list(x, out)),
-        TPat::Struct { fields, .. } => {
-            fields.iter().for_each(|(_, x)| collect_pat_bind_list(x, out))
-        }
-        TPat::Enum { fields, .. } => {
-            fields.iter().for_each(|x| collect_pat_bind_list(x, out))
-        }
+        TPat::Struct { fields, .. } => fields
+            .iter()
+            .for_each(|(_, x)| collect_pat_bind_list(x, out)),
+        TPat::Enum { fields, .. } => fields.iter().for_each(|x| collect_pat_bind_list(x, out)),
         TPat::Or(ps) => ps.iter().for_each(|x| collect_pat_bind_list(x, out)),
         _ => {}
     }
@@ -5577,11 +5622,7 @@ enum BindKind {
 }
 
 fn lint_func(prog: &TProgram, f: &TFunc, diags: &mut Diagnostics) {
-    let file_idx = prog
-        .modules
-        .get(f.module)
-        .map(|m| m.file_idx)
-        .unwrap_or(0);
+    let file_idx = prog.modules.get(f.module).map(|m| m.file_idx).unwrap_or(0);
     // defs: slot -> (name, span, is_mut, kind)
     let mut defs: HashMap<u32, (String, Span, bool, BindKind)> = HashMap::new();
     let mut reads: std::collections::HashSet<u32> = std::collections::HashSet::new();
@@ -5645,10 +5686,7 @@ fn lint_stmt(
             slot,
             ..
         } => {
-            defs.insert(
-                *slot,
-                (name.clone(), s.span, *is_mut, BindKind::Local),
-            );
+            defs.insert(*slot, (name.clone(), s.span, *is_mut, BindKind::Local));
             if let Some(i) = init {
                 lint_expr(i, defs, reads, writes);
             }
@@ -5696,10 +5734,7 @@ fn lint_stmt(
             var_ty,
             ..
         } => {
-            defs.insert(
-                *var_slot,
-                (var.clone(), s.span, true, BindKind::ForVar),
-            );
+            defs.insert(*var_slot, (var.clone(), s.span, true, BindKind::ForVar));
             let _ = var_ty;
             lint_expr(iter, defs, reads, writes);
             lint_block(body, span, defs, reads, writes);
@@ -5728,19 +5763,13 @@ fn lint_stmt(
     }
 }
 
-fn lint_pat(
-    p: &TPat,
-    span: Span,
-    defs: &mut HashMap<u32, (String, Span, bool, BindKind)>,
-) {
+fn lint_pat(p: &TPat, span: Span, defs: &mut HashMap<u32, (String, Span, bool, BindKind)>) {
     match p {
         TPat::Bind { name, ty: _, slot } => {
             defs.insert(*slot, (name.clone(), span, false, BindKind::Pat));
         }
         TPat::Tuple(ps) => ps.iter().for_each(|x| lint_pat(x, span, defs)),
-        TPat::Struct { fields, .. } => {
-            fields.iter().for_each(|(_, x)| lint_pat(x, span, defs))
-        }
+        TPat::Struct { fields, .. } => fields.iter().for_each(|(_, x)| lint_pat(x, span, defs)),
         TPat::Enum { fields, .. } => fields.iter().for_each(|x| lint_pat(x, span, defs)),
         TPat::Or(ps) => ps.iter().for_each(|x| lint_pat(x, span, defs)),
         TPat::Range(lo, hi) => {

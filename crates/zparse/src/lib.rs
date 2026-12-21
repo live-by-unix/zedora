@@ -493,7 +493,10 @@ impl<'a> Parser<'a> {
         };
         let where_clause = self.parse_where_clause();
         let body = if sig_only && !self.check(&TokenKind::LBrace) {
-            Block { stmts: Vec::new(), span: self.span() }
+            Block {
+                stmts: Vec::new(),
+                span: self.span(),
+            }
         } else {
             self.parse_block()
         };

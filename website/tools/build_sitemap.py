@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # Canonical base URL for the deployed site. Update this if the docs are
 # hosted somewhere other than GitHub Pages for this repository.
-BASE = "https://live-by-unix.github.io/zedora/website/"
+BASE = "https://zedora-docs.pages.dev/"
 
 
 def main() -> int:

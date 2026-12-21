@@ -1,179 +1,179 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/binaries/executables.html</loc>
+    <loc>https://zedora-docs.pages.dev/binaries/executables.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/binaries/platforms.html</loc>
+    <loc>https://zedora-docs.pages.dev/binaries/platforms.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/cli/index.html</loc>
+    <loc>https://zedora-docs.pages.dev/cli/index.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/compiler/llvm-backend.html</loc>
+    <loc>https://zedora-docs.pages.dev/compiler/llvm-backend.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/compiler/overview.html</loc>
+    <loc>https://zedora-docs.pages.dev/compiler/overview.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/compiler/pipeline.html</loc>
+    <loc>https://zedora-docs.pages.dev/compiler/pipeline.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/compiler/troubleshooting.html</loc>
+    <loc>https://zedora-docs.pages.dev/compiler/troubleshooting.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/diagnostics/index.html</loc>
+    <loc>https://zedora-docs.pages.dev/diagnostics/index.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/flags/index.html</loc>
+    <loc>https://zedora-docs.pages.dev/flags/index.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/getting-started/installation.html</loc>
+    <loc>https://zedora-docs.pages.dev/getting-started/installation.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/getting-started/project-structure.html</loc>
+    <loc>https://zedora-docs.pages.dev/getting-started/project-structure.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/getting-started/quickstart.html</loc>
+    <loc>https://zedora-docs.pages.dev/getting-started/quickstart.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/guides/building-from-source.html</loc>
+    <loc>https://zedora-docs.pages.dev/guides/building-from-source.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/guides/deployment.html</loc>
+    <loc>https://zedora-docs.pages.dev/guides/deployment.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/guides/editors.html</loc>
+    <loc>https://zedora-docs.pages.dev/guides/editors.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/guides/testing.html</loc>
+    <loc>https://zedora-docs.pages.dev/guides/testing.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/guides/zdoc.html</loc>
+    <loc>https://zedora-docs.pages.dev/guides/zdoc.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/guides/zpm.html</loc>
+    <loc>https://zedora-docs.pages.dev/guides/zpm.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/index.html</loc>
+    <loc>https://zedora-docs.pages.dev/index.html</loc>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/arrays.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/arrays.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/concurrency.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/concurrency.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/control-flow.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/control-flow.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/enums.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/enums.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/error-handling.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/error-handling.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/functions.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/functions.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/generics-traits.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/generics-traits.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/lexical-structure.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/lexical-structure.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/memory-model.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/memory-model.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/modules.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/modules.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/operators.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/operators.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/overview.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/overview.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/pattern-matching.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/pattern-matching.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/strings.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/strings.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/structs.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/structs.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/types.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/types.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/language/variables.html</loc>
+    <loc>https://zedora-docs.pages.dev/language/variables.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/reference/builtins.html</loc>
+    <loc>https://zedora-docs.pages.dev/reference/builtins.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/reference/keywords.html</loc>
+    <loc>https://zedora-docs.pages.dev/reference/keywords.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/reference/methods.html</loc>
+    <loc>https://zedora-docs.pages.dev/reference/methods.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/standard-library/convert.html</loc>
+    <loc>https://zedora-docs.pages.dev/standard-library/convert.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/standard-library/index.html</loc>
+    <loc>https://zedora-docs.pages.dev/standard-library/index.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/standard-library/math.html</loc>
+    <loc>https://zedora-docs.pages.dev/standard-library/math.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/standard-library/string.html</loc>
+    <loc>https://zedora-docs.pages.dev/standard-library/string.html</loc>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://live-by-unix.github.io/zedora/website/status.html</loc>
+    <loc>https://zedora-docs.pages.dev/status.html</loc>
     <priority>0.8</priority>
   </url>
 </urlset>

@@ -7,6 +7,8 @@ compilation, and the ergonomics of modern tooling — in one coherent language.
 
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](LICENSE)
 
+**📖 Documentation: https://zedora-docs.pages.dev/**
+
 ## Features
 
 - **Native AOT compilation** — LLVM IR backend, linked with `clang` into real executables
@@ -63,7 +65,7 @@ func main() {
 | `zdoc/` | Documentation generator |
 | `zls/` | Language server (`zedora-lsp`) |
 | `editors/` | VS Code + Zed extensions |
-| `website/` | Project website |
+| `website/` | Documentation website (deployed at https://zedora-docs.pages.dev/) |
 | `tests/`, `examples/` | Test programs and samples |
 | `docs/` | Language specification |
 

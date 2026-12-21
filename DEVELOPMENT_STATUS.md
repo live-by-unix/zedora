@@ -75,6 +75,21 @@
 - **Concurrency** — `spawn(f)`/`join(h)`/`sleep(ms)` builtins; native
   backend uses real pthreads (`zrt_spawn`/`zrt_join`/`zrt_sleep` in zrt.c),
   interpreter executes spawned tasks eagerly
+- **Generic aggregates** — `struct Pair<T>`/`enum Result2<T,E>` specialize
+  per concrete use (`Pair<int>`); works in signatures, literals
+  `Pair<int> { .. }`, patterns `Pair<int>::..`/`{ .. }`, and inside generic
+  functions (spec ids remapped during monomorphization)
+- **Where clauses** — `func f<T>(x: T) where T: Trait` enforced at
+  instantiation; concrete type must implement the trait (Z0456)
+- **Classes** — `class` + `new Type(args)` constructor calls; single
+  inheritance via `extends Parent` (parent fields form a prefix, methods
+  resolve up the chain; Z0457/Z0458 for bad/cyclic inheritance)
+- **Integer width checks** — literals must fit their type's range
+  (Z0459), including negated literals; lexer accepts alphanumeric suffixes
+- **Channels + mutexes** — `chan(cap)`, `send`, `recv`, `try_recv`,
+  `close`, `mutex`, `acquire`, `release`, `try_acquire`; real pthread
+  blocking/queues natively (`zrt_chan_*`/`zrt_lock_*`), eager queue
+  semantics in zvm; `==` compares across all int-width tags by value
 
 ## Known bugs / limitations
 - Closures have persistent mutable captures; block bodies and block expressions supported
@@ -83,7 +98,8 @@
 - Trait objects / `dyn Trait` dynamic dispatch of user methods is not
   implemented (builtin methods on `dyn`/generic receivers dispatch
   dynamically via `bm.dyn`/`zrt_dyn_method`)
-- `i128/u128` etc. exist in type system but runtime ops treat all ints as i64
+- `i128/u128` literals are stored as `i128` and payload-carrying ops treat
+  all ints as i64 in the runtime (width tags are normalized on cast)
 - `zrt_truthy` declared `i1` in IR while C returns i64 0/1 (works; values are 0/1)
 - String slicing is byte-based in the native backend, char-based in zvm (identical for ASCII)
 - `.repeat()`/builtin methods don't type-check argument types (count only)

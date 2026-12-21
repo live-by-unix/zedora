@@ -21,8 +21,10 @@ A `.zda` file is a module. Top-level items:
 import std.math            // dotted path; `as` alias and `{ a, b as c }` selection
 pub func name(params) -> ret { ... }
 struct Point { x: int, y: int }
-class Widget { ... }
+struct Pair<T> { first: T, second: T }
+class Widget extends Base { ... }
 enum Shape { Circle(int), Rect(int, int) }
+enum Either<L, R> { Left(L), Right(R) }
 trait Drawable { func draw(self) }
 impl Point { func norm(self) -> double { ... } }
 type Name = Other
@@ -59,18 +61,38 @@ float double void dyn`. Composites: `[T]` arrays, `(T, U)` tuples,
 `S?`/`Option<T>`, `Result<T, E>`, `fn(A) -> R`, user structs/enums,
 `&T`/`dyn` references (typed; auto-deref member access). Generic functions
 `func f<T>(x: T)` are monomorphized at each concrete call site; generic
-methods and calls inside generic bodies are supported.
+methods and calls inside generic bodies are supported. `where` clauses
+(`func f<T>(x: T) where T: Trait`) are enforced at instantiation — the
+concrete type argument must implement each listed trait (Z0456).
+
+Generic aggregates specialize per concrete use: `struct Pair<T>` used as
+`Pair<int>` produces a distinct `Pair<int>` type with substituted field
+types. Specializations work in signatures, literals `Pair<int> { .. }`,
+patterns `Pair<int>::Variant(..)`/`Pair<int> { .. }`, and inside generic
+function bodies (nested specs like `Wrapper<Pair<T>>` remap correctly).
+Using a generic aggregate without arguments resolves to the bare generic
+declaration and is rejected where a concrete type is required.
+
+Classes support `new Type(args)` construction and single inheritance:
+`class B extends A` merges `A`'s fields as a prefix of `B`'s layout
+(redeclaring a parent field overwrites its slot), and method lookup walks
+the `extends` chain. Errors: Z0457 (unknown/self/generic parent),
+Z0458 (inheritance cycle).
 
 ## Patterns
 
-`_`, literals, bindings `x`, tuples `(a, b)`, struct `Name { f: p }`,
-enum `Name::Var(p...)` or bare `Var(p...)`, `Some(x)`/`None`,
-`Ok(x)`/`Err(e)`, or-patterns `A | B`, ranges `a..b`.
+`_`, literals, bindings `x`, tuples `(a, b)`, struct `Name { f: p }` or
+`Name<T> { f: p }`, enum `Name::Var(p...)`, `Name<T>::Var(p...)` or bare
+`Var(p...)`, `Some(x)`/`None`, `Ok(x)`/`Err(e)`, or-patterns `A | B`,
+ranges `a..b`.
 
 ## Semantics notes (v1)
 
 - All values are 16-byte tagged values at runtime (`ZVal`).
-- Integers are i64; `i128`/`u128` accepted syntactically.
+- Integer literals carry width suffixes (`12i8`, `200u16`); the compiler
+  rejects literals outside the type's range (Z0459), including negated
+  literals on unsigned types. Runtime arithmetic normalizes to i64, and
+  `==`/`!=` compare equal across all integer width tags by value.
 - `&&`/`||` short-circuit and yield `bool`.
 - `match` requires exhaustive-looking arms but does not enforce exhaustiveness.
 - `==`/`!=` on arrays, structs, enums, tuples compare **structurally**
@@ -92,6 +114,13 @@ enum `Name::Var(p...)` or bare `Var(p...)`, `Some(x)`/`None`,
 - `spawn(f)` starts a task and returns a handle; `join(h)` waits and
   returns the result; `sleep(ms)` sleeps. Native builds use real threads;
   the interpreter runs spawned tasks eagerly.
+- Channels: `chan(cap)` creates a channel (`cap <= 0` = unbounded),
+  `send(ch, v)` blocks when full, `recv(ch)` blocks until a value arrives
+  or the channel closes (returns `null`), `try_recv(ch)` returns `null`
+  when empty, `close(ch)` ends the stream. Mutexes: `mutex()`,
+  `acquire(m)`/`release(m)` blocking lock/unlock, `try_acquire(m)`
+  non-blocking. Native builds use real pthread synchronization; the
+  interpreter uses an eager queue (sends never block in zvm).
 - Traits: `trait T { func m(self) -> R }` declares signatures;
   `impl T for Type` is checked for required methods (Z0450–Z0454) and
   dispatches statically, including through generic instantiations.

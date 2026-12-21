@@ -648,7 +648,14 @@ static int cmp_vals(ZVal a, ZVal b) {
 /* Structural equality with a depth cap so cyclic aggregates degrade to
  * reference equality instead of recursing forever. */
 static int zval_deep_eq(ZVal a, ZVal b, int depth) {
-    if (a.tag != b.tag) return 0;
+    /* All fixed-width integer tags share the i64 payload representation —
+     * compare by value so `12i8 == 12` holds. */
+    if (a.tag != b.tag) {
+        int ai = a.tag >= ZV_INT && a.tag <= ZV_U128;
+        int bi = b.tag >= ZV_INT && b.tag <= ZV_U128;
+        if (ai && bi) return a.payload == b.payload;
+        return 0;
+    }
     if (depth > 32) return a.payload == b.payload;
     switch (a.tag) {
         case ZV_STR: return zrt_str_eq(a, b);
@@ -1193,4 +1200,144 @@ void zrt_sleep(int64_t ms) {
     ts.tv_sec = ms / 1000;
     ts.tv_nsec = (ms % 1000) * 1000000L;
     nanosleep(&ts, NULL);
+}
+
+/* ---------- channels ---------- */
+
+static ZChan *zrt_chan_ptr(ZVal ch) {
+    if (ch.tag != ZV_CHAN) return NULL;
+    return (ZChan *)(intptr_t)ch.payload;
+}
+
+ZVal zrt_chan_new(int64_t cap) {
+    ZChan *c = (ZChan *)zrt_alloc(sizeof(ZChan));
+    memset(c, 0, sizeof(*c));
+    pthread_mutex_init(&c->mu, NULL);
+    pthread_cond_init(&c->not_empty, NULL);
+    pthread_cond_init(&c->not_full, NULL);
+    c->cap = cap;
+    c->alloc = cap > 0 ? cap : 16;
+    c->buf = (ZVal *)zrt_alloc(sizeof(ZVal) * (size_t)c->alloc);
+    ZVal v = { ZV_CHAN, 0, (int64_t)(intptr_t)c };
+    return v;
+}
+
+/* Ensure room for one more element at index (head+len)%alloc (unbounded)
+ * or (head+len)%cap (bounded ring). Returns 0 on success. */
+static int zrt_chan_reserve(ZChan *c) {
+    if (c->cap > 0) return 1; /* bounded: caller checks len < cap */
+    if (c->head + c->len < c->alloc) return 1;
+    if (c->head > 0) {
+        /* compact: move live elements to the front */
+        memmove(c->buf, c->buf + c->head, sizeof(ZVal) * (size_t)c->len);
+        c->head = 0;
+        return 1;
+    }
+    int64_t nalloc = c->alloc * 2;
+    ZVal *nb = (ZVal *)zrt_alloc(sizeof(ZVal) * (size_t)nalloc);
+    memcpy(nb, c->buf, sizeof(ZVal) * (size_t)c->len);
+    free(c->buf);
+    c->buf = nb;
+    c->alloc = nalloc;
+    return 1;
+}
+
+static void zrt_chan_push_locked(ZChan *c, ZVal v) {
+    int64_t idx = (c->head + c->len) % c->alloc;
+    c->buf[idx] = v;
+    c->len++;
+}
+
+static ZVal zrt_chan_pop_locked(ZChan *c) {
+    ZVal v = c->buf[c->head];
+    c->head = (c->head + 1) % c->alloc;
+    c->len--;
+    return v;
+}
+
+ZVal zrt_chan_send(ZVal ch, ZVal v) {
+    ZChan *c = zrt_chan_ptr(ch);
+    if (!c) return zrt_void();
+    pthread_mutex_lock(&c->mu);
+    while (!c->closed && c->cap > 0 && c->len >= c->cap) {
+        pthread_cond_wait(&c->not_full, &c->mu);
+    }
+    if (!c->closed) {
+        zrt_chan_reserve(c);
+        zrt_chan_push_locked(c, v);
+        pthread_cond_signal(&c->not_empty);
+    }
+    pthread_mutex_unlock(&c->mu);
+    return zrt_void();
+}
+
+ZVal zrt_chan_recv(ZVal ch) {
+    ZChan *c = zrt_chan_ptr(ch);
+    if (!c) return zrt_null();
+    pthread_mutex_lock(&c->mu);
+    while (!c->closed && c->len == 0) {
+        pthread_cond_wait(&c->not_empty, &c->mu);
+    }
+    ZVal r;
+    if (c->len > 0) {
+        r = zrt_chan_pop_locked(c);
+        pthread_cond_signal(&c->not_full);
+    } else {
+        r = zrt_null(); /* closed and drained */
+    }
+    pthread_mutex_unlock(&c->mu);
+    return r;
+}
+
+ZVal zrt_chan_try_recv(ZVal ch) {
+    ZChan *c = zrt_chan_ptr(ch);
+    if (!c) return zrt_null();
+    pthread_mutex_lock(&c->mu);
+    ZVal r = zrt_null();
+    if (c->len > 0) {
+        r = zrt_chan_pop_locked(c);
+        pthread_cond_signal(&c->not_full);
+    }
+    pthread_mutex_unlock(&c->mu);
+    return r;
+}
+
+void zrt_chan_close(ZVal ch) {
+    ZChan *c = zrt_chan_ptr(ch);
+    if (!c) return;
+    pthread_mutex_lock(&c->mu);
+    c->closed = 1;
+    pthread_cond_broadcast(&c->not_empty);
+    pthread_cond_broadcast(&c->not_full);
+    pthread_mutex_unlock(&c->mu);
+}
+
+/* ---------- mutexes ---------- */
+
+static ZMutex *zrt_mutex_ptr(ZVal m) {
+    if (m.tag != ZV_MUTEX) return NULL;
+    return (ZMutex *)(intptr_t)m.payload;
+}
+
+ZVal zrt_mutex_new(void) {
+    ZMutex *m = (ZMutex *)zrt_alloc(sizeof(ZMutex));
+    pthread_mutex_init(&m->mu, NULL);
+    ZVal v = { ZV_MUTEX, 0, (int64_t)(intptr_t)m };
+    return v;
+}
+
+void zrt_mutex_acquire(ZVal m) {
+    ZMutex *p = zrt_mutex_ptr(m);
+    if (p) pthread_mutex_lock(&p->mu);
+}
+
+void zrt_mutex_release(ZVal m) {
+    ZMutex *p = zrt_mutex_ptr(m);
+    if (p) pthread_mutex_unlock(&p->mu);
+}
+
+int64_t zrt_mutex_try_acquire(ZVal m) {
+    ZMutex *p = zrt_mutex_ptr(m);
+    if (!p) return 0;
+    return pthread_mutex_trylock(&p->mu) == 0 ? 1 : 0;
 }

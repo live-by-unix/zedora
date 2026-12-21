@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <pthread.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,7 +40,9 @@ enum {
     ZV_TUPLE = 20,
     ZV_FUNC  = 21, /* closure: payload = trampoline fn pointer */
     ZV_NULL  = 22,
-    ZV_RANGE = 23
+    ZV_RANGE = 23,
+    ZV_CHAN  = 24, /* payload = ZChan* */
+    ZV_MUTEX = 25  /* payload = ZMutex* */
 };
 
 /* Heap object layouts (all pointers are to these structs). */
@@ -52,6 +55,22 @@ typedef struct ZRange { int64_t start, end, inclusive; } ZRange;
 /* Closure: trampoline ptr + captured environment (ZVal array). */
 typedef struct ZClosure { int64_t tramp; int64_t nenv; ZVal *env; } ZClosure;
 /* ZFunc payload points to a ZClosure. */
+
+/* Channel: bounded ring buffer (cap > 0) or growable queue (cap <= 0). */
+typedef struct ZChan {
+    pthread_mutex_t mu;
+    pthread_cond_t not_empty;
+    pthread_cond_t not_full;
+    ZVal *buf;          /* ring when bounded, queue otherwise */
+    int64_t cap;        /* > 0 bounded capacity; <= 0 unbounded */
+    int64_t alloc;      /* allocated slots in buf */
+    int64_t head, len;  /* head = read offset, len = queued count */
+    int closed;
+} ZChan;
+
+typedef struct ZMutex {
+    pthread_mutex_t mu;
+} ZMutex;
 
 /* Reserved enum ids for Option/Result. */
 #define ZOPT_ID  4294967295LL
@@ -169,3 +188,16 @@ void   zrt_panic_val(ZVal v);
 ZVal zrt_spawn(ZVal fn);
 ZVal zrt_join(ZVal h);
 void zrt_sleep(int64_t ms);
+
+/* channels */
+ZVal   zrt_chan_new(int64_t cap);
+ZVal   zrt_chan_send(ZVal ch, ZVal v);
+ZVal   zrt_chan_recv(ZVal ch);
+ZVal   zrt_chan_try_recv(ZVal ch);
+void   zrt_chan_close(ZVal ch);
+
+/* mutexes */
+ZVal   zrt_mutex_new(void);
+void   zrt_mutex_acquire(ZVal m);
+void   zrt_mutex_release(ZVal m);
+int64_t zrt_mutex_try_acquire(ZVal m);

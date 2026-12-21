@@ -531,6 +531,11 @@ impl<'a> Parser<'a> {
             self.error(self.span(), "expected struct name");
         }
         let type_params = self.parse_type_params();
+        let extends = if self.eat_kw(Keyword::Extends) {
+            Some(self.parse_type())
+        } else {
+            None
+        };
         let mut fields = Vec::new();
         if self.eat(&TokenKind::LBrace) {
             loop {
@@ -597,6 +602,7 @@ impl<'a> Parser<'a> {
             type_params,
             fields,
             is_class,
+            extends,
             where_clause,
         }
     }
@@ -1330,6 +1336,20 @@ impl<'a> Parser<'a> {
         let pat = match self.tok().kind.clone() {
             TokenKind::Ident(s) => {
                 self.bump();
+                // Generic aggregate pattern prefix: `Name<T, ..>` — only
+                // committed when followed by `::` (enum variant) or `{`
+                // (struct pattern); otherwise backtrack.
+                let mut targs: Vec<TypeRef> = Vec::new();
+                if self.check(&TokenKind::Lt) {
+                    let save = self.pos;
+                    let save_diags = self.diags.items.len();
+                    targs = self.parse_generic_args();
+                    if !(self.check(&TokenKind::DoubleColon) || self.check(&TokenKind::LBrace)) {
+                        self.pos = save;
+                        self.diags.items.truncate(save_diags);
+                        targs = Vec::new();
+                    }
+                }
                 // struct/enum pattern `Name::Variant` or `Name { .. }` or `Name(..)`
                 if self.check(&TokenKind::DoubleColon) {
                     self.bump();
@@ -1351,6 +1371,7 @@ impl<'a> Parser<'a> {
                         }
                         Pattern::Enum {
                             name: s,
+                            type_args: targs,
                             variant: v,
                             fields,
                         }
@@ -1381,7 +1402,11 @@ impl<'a> Parser<'a> {
                             break;
                         }
                     }
-                    Pattern::Struct { name: s, fields }
+                    Pattern::Struct {
+                        name: s,
+                        type_args: targs,
+                        fields,
+                    }
                 } else if self.check(&TokenKind::LParen) {
                     self.bump();
                     let mut fields = Vec::new();
@@ -1397,6 +1422,7 @@ impl<'a> Parser<'a> {
                     }
                     Pattern::Enum {
                         name: String::new(),
+                        type_args: Vec::new(),
                         variant: s,
                         fields,
                     }
@@ -2034,10 +2060,113 @@ impl<'a> Parser<'a> {
         self.parse_postfix(expr)
     }
 
+    /// Parse `name: expr, ... }` inside a struct literal — the opening
+    /// `{` has already been consumed.
+    fn parse_struct_fields(&mut self) -> Vec<(String, Expr)> {
+        let mut fields = Vec::new();
+        loop {
+            if self.eat(&TokenKind::RBrace) {
+                break;
+            }
+            let fname = if let TokenKind::Ident(f) = self.tok().kind.clone() {
+                self.bump();
+                f
+            } else {
+                self.error(self.span(), "expected field name in struct literal");
+                self.bump();
+                String::new()
+            };
+            self.expect(&TokenKind::Colon, "':' after field name");
+            let fe = self.parse_expr();
+            fields.push((fname, fe));
+            if !self.eat(&TokenKind::Comma) {
+                self.expect(&TokenKind::RBrace, "'}'");
+                break;
+            }
+            if self.check(&TokenKind::RBrace) {
+                self.bump();
+                break;
+            }
+        }
+        fields
+    }
+
     fn parse_postfix(&mut self, mut expr: Expr) -> Expr {
         loop {
             let span = expr.span;
             match self.tok().kind.clone() {
+                TokenKind::Lt => {
+                    // Possible generic application `Name<T>` — ambiguous with
+                    // `<` comparison, so speculate: only commit when the token
+                    // after `>` is `{` (struct literal) or `::` (enum literal).
+                    let is_ident = matches!(expr.kind, ExprKind::Ident(_) | ExprKind::Path(_));
+                    if !is_ident {
+                        break;
+                    }
+                    let save = self.pos;
+                    let save_diags = self.diags.items.len();
+                    let targs = self.parse_generic_args();
+                    let committed = match self.tok().kind.clone() {
+                        TokenKind::LBrace => {
+                            let looks_like_fields = matches!(self.peek(1).kind, TokenKind::RBrace)
+                                || (matches!(self.peek(1).kind, TokenKind::Ident(_))
+                                    && matches!(self.peek(2).kind, TokenKind::Colon));
+                            if !looks_like_fields {
+                                false
+                            } else {
+                                self.bump(); // '{'
+                                let fields = self.parse_struct_fields();
+                                let name = match &expr.kind {
+                                    ExprKind::Ident(n) => n.clone(),
+                                    ExprKind::Path(p) => p.join("."),
+                                    _ => String::new(),
+                                };
+                                expr = Expr {
+                                    kind: ExprKind::StructLit {
+                                        name,
+                                        type_args: targs,
+                                        fields,
+                                    },
+                                    span: span.merge(self.span()),
+                                    interpolations: vec![],
+                                };
+                                true
+                            }
+                        }
+                        TokenKind::DoubleColon => {
+                            self.bump();
+                            let var = if let TokenKind::Ident(v) = self.tok().kind.clone() {
+                                self.bump();
+                                v
+                            } else {
+                                self.error(self.span(), "expected variant name after '::'");
+                                String::new()
+                            };
+                            let base = match &expr.kind {
+                                ExprKind::Ident(n) => n.clone(),
+                                ExprKind::Path(p) => p.join("."),
+                                _ => String::new(),
+                            };
+                            expr = Expr {
+                                kind: ExprKind::EnumLit {
+                                    name: base,
+                                    type_args: targs,
+                                    variant: var,
+                                    args: vec![],
+                                },
+                                span: span.merge(self.span()),
+                                interpolations: vec![],
+                            };
+                            true
+                        }
+                        _ => false,
+                    };
+                    if !committed {
+                        self.pos = save;
+                        self.diags.items.truncate(save_diags);
+                        break;
+                    }
+                }
                 TokenKind::DoubleColon => {
                     // `Name::Variant` possibly with (args) handled by next LParen iter
                     self.bump();
@@ -2056,6 +2185,7 @@ impl<'a> Parser<'a> {
                     expr = Expr {
                         kind: ExprKind::EnumLit {
                             name: base,
+                            type_args: vec![],
                             variant: var,
                             args: vec![],
                         },
@@ -2074,31 +2204,7 @@ impl<'a> Parser<'a> {
                         break;
                     }
                     self.bump();
-                    let mut fields = Vec::new();
-                    loop {
-                        if self.eat(&TokenKind::RBrace) {
-                            break;
-                        }
-                        let fname = if let TokenKind::Ident(f) = self.tok().kind.clone() {
-                            self.bump();
-                            f
-                        } else {
-                            self.error(self.span(), "expected field name in struct literal");
-                            self.bump();
-                            String::new()
-                        };
-                        self.expect(&TokenKind::Colon, "':' after field name");
-                        let fe = self.parse_expr();
-                        fields.push((fname, fe));
-                        if !self.eat(&TokenKind::Comma) {
-                            self.expect(&TokenKind::RBrace, "'}'");
-                            break;
-                        }
-                        if self.check(&TokenKind::RBrace) {
-                            self.bump();
-                            break;
-                        }
-                    }
+                    let fields = self.parse_struct_fields();
                     let name = match &expr.kind {
                         ExprKind::Ident(n) => n.clone(),
                         ExprKind::Path(p) => p.join("."),
@@ -2135,6 +2241,7 @@ impl<'a> Parser<'a> {
                     // fold call args into pending EnumLit
                     if let ExprKind::EnumLit {
                         name,
+                        type_args,
                         variant,
                         args: eargs,
                     } = &expr.kind
@@ -2143,6 +2250,7 @@ impl<'a> Parser<'a> {
                             expr = Expr {
                                 kind: ExprKind::EnumLit {
                                     name: name.clone(),
+                                    type_args: type_args.clone(),
                                     variant: variant.clone(),
                                     args,
                                 },

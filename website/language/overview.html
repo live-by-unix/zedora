@@ -32,12 +32,14 @@
   <tr><td>Lexer / parser</td><td>Implemented</td><td>Full token set, Pratt expression parser, recovery</td></tr>
   <tr><td>Semantic analysis</td><td>Implemented</td><td>Scopes, imports, type checking, builtin dispatch</td></tr>
   <tr><td><code>let</code>/<code>var</code>/<code>const</code></td><td>Implemented</td><td>Optional type annotations, inference</td></tr>
-  <tr><td>Primitive types</td><td>Implemented</td><td>All integer widths parse; runtime is i64</td></tr>
+  <tr><td>Primitive types</td><td>Implemented</td><td>All integer widths; literals range-checked, arithmetic is i64</td></tr>
   <tr><td>Functions, recursion, closures</td><td>Implemented</td><td>Closures capture enclosing locals persistently</td></tr>
   <tr><td>Control flow</td><td>Implemented</td><td><code>if/else</code>, <code>while</code>, <code>for..in</code>, <code>loop</code>, <code>break/continue</code>, <code>defer</code></td></tr>
   <tr><td>Arrays, tuples, strings, slicing</td><td>Implemented</td><td>Indexing, methods, <code>s[a..b]</code> forms</td></tr>
-  <tr><td>Structs + <code>impl</code> methods</td><td>Implemented</td><td><code>self</code> receiver, field access</td></tr>
-  <tr><td>Enums + <code>match</code></td><td>Implemented</td><td>Payload variants, or-patterns</td></tr>
+  <tr><td>Structs + <code>impl</code> methods</td><td>Implemented</td><td><code>self</code> receiver, field access, generic specialization</td></tr>
+  <tr><td>Enums + <code>match</code></td><td>Implemented</td><td>Payload variants, or-patterns, generic specialization</td></tr>
+  <tr><td>Generics / traits / classes</td><td>Implemented</td><td>Monomorphization, static trait dispatch, <code>where</code> bounds, <code>extends</code> inheritance, <code>new</code> constructors</td></tr>
+  <tr><td>Concurrency primitives</td><td>Implemented</td><td><code>spawn</code>/<code>join</code>/<code>sleep</code>, channels, mutexes</td></tr>
   <tr><td><code>Option</code>/<code>Result</code>/<code>?</code></td><td>Implemented</td><td><code>Some/None/Ok/Err</code>, unwrap helpers</td></tr>
   <tr><td>Modules &amp; imports</td><td>Implemented</td><td>Dotted paths, <code>as</code> aliases, <code>{ }</code> selection</td></tr>
   <tr><td>Native AOT backend</td><td>Implemented</td><td>LLVM IR → clang → executable</td></tr>
@@ -46,18 +48,15 @@
 
 <h2 id="partial">Partially implemented</h2>
 <ul>
-  <li><strong>Classes</strong> — <code>class</code> parses into the struct representation (<code>is_class</code> flag); there is no separate class semantics (no constructors, inheritance, or virtual dispatch).</li>
   <li><strong>References</strong> — <code>&amp;T</code> types as <code>Ref</code> with auto-deref and intra-procedural borrow checking; <code>*</code>, <code>ref</code>, <code>mut</code> parameters parse with limited backend support; no move semantics or lifetimes.</li>
-  <li><strong>Type suffixes</strong> — <code>i8..i128</code>, <code>u8..u128</code>, <code>f32</code> are accepted syntactically, but runtime arithmetic treats all integers as <code>i64</code>.</li>
-  <li><strong>Generic aggregates</strong> — <code>struct Pair&lt;T&gt;</code> parses but field types aren't monomorphized.</li>
+  <li><strong>Type suffixes</strong> — <code>i8..i128</code>, <code>u8..u128</code>, <code>f32</code> are range-checked at compile time, but runtime arithmetic treats all integers as <code>i64</code>.</li>
 </ul>
 
 <h2 id="planned">Planned / not implemented</h2>
 <ul>
   <li><strong>Full ownership semantics</strong> — move analysis, lifetimes, and inter-procedural borrow checking remain future work. See <a href="memory-model.html">Memory Model</a>.</li>
   <li><strong>Trait objects</strong> — trait dispatch is static (through monomorphized generics); no <code>dyn Trait</code> values.</li>
-  <li><strong>Real async scheduler &amp; channels</strong> — <code>async</code>/<code>await</code> run eagerly; <code>spawn</code>/<code>join</code>/<code>sleep</code> exist but there are no channels, actors, or locks. See <a href="concurrency.html">Concurrency</a>.</li>
-  <li><strong>Where-clause enforcement</strong> — constraints parse but aren't checked.</li>
+  <li><strong>Real async scheduler</strong> — <code>async</code>/<code>await</code> run eagerly; <code>spawn</code>/<code>join</code>/<code>sleep</code>, channels, and mutexes exist but there are no actors or atomics. See <a href="concurrency.html">Concurrency</a>.</li>
 </ul>
 
 <h2 id="hello">Hello World</h2>

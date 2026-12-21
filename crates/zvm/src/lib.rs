@@ -32,7 +32,25 @@ pub enum V {
     /// func). The env is shared mutable state — writes to captured vars
     /// inside the closure persist across calls.
     Func(usize, Option<Rc<RefCell<Vec<V>>>>),
+    /// channel: FIFO queue; `cap == 0` means unbounded. The interpreter is
+    /// single-threaded so sends never block — a full bounded channel panics.
+    Chan(Rc<RefCell<ChanV>>),
+    /// mutex: cooperative lock flag (eager tasks share the Rc).
+    Mutex(Rc<RefCell<MutexV>>),
     Null,
+}
+
+#[derive(Debug)]
+pub struct ChanV {
+    pub buf: std::collections::VecDeque<V>,
+    /// 0 = unbounded; >0 = bounded capacity.
+    pub cap: usize,
+    pub closed: bool,
+}
+
+#[derive(Debug)]
+pub struct MutexV {
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -166,6 +184,8 @@ fn stringify(v: &V) -> String {
             format!("Enum#{}.V{}({})", e.enum_id, e.variant, items.join(", "))
         }
         V::Func(..) => "<function>".into(),
+        V::Chan(_) => "<channel>".into(),
+        V::Mutex(_) => "<mutex>".into(),
     }
 }
 
@@ -1341,6 +1361,78 @@ impl<'p> Vm<'p> {
                 let id = args.first().map(|v| v.to_i64()).unwrap_or(-1);
                 self.tasks.remove(&id).unwrap_or(V::Void)
             }
+            "chan" => {
+                let cap = args.first().map(|v| v.to_i64()).unwrap_or(0).max(0) as usize;
+                V::Chan(Rc::new(RefCell::new(ChanV {
+                    buf: std::collections::VecDeque::new(),
+                    cap,
+                    closed: false,
+                })))
+            }
+            "send" => {
+                if let (Some(V::Chan(c)), Some(v)) = (args.first(), args.get(1)) {
+                    let mut c = c.borrow_mut();
+                    if c.closed {
+                        panic!("send on closed channel");
+                    }
+                    if c.cap > 0 && c.buf.len() >= c.cap {
+                        panic!("send on full channel (capacity {})", c.cap);
+                    }
+                    c.buf.push_back(v.clone());
+                }
+                V::Void
+            }
+            "recv" | "try_recv" => {
+                if let Some(V::Chan(c)) = args.first() {
+                    let mut c = c.borrow_mut();
+                    if let Some(v) = c.buf.pop_front() {
+                        return v;
+                    }
+                    if c.closed || base == "try_recv" {
+                        return V::Null;
+                    }
+                    panic!("recv on empty channel");
+                }
+                V::Null
+            }
+            "close" => {
+                if let Some(V::Chan(c)) = args.first() {
+                    c.borrow_mut().closed = true;
+                }
+                V::Void
+            }
+            "mutex" => V::Mutex(Rc::new(RefCell::new(MutexV { locked: false }))),
+            "acquire" => {
+                if let Some(V::Mutex(m)) = args.first() {
+                    let mut m = m.borrow_mut();
+                    if m.locked {
+                        panic!("deadlock: mutex already locked");
+                    }
+                    m.locked = true;
+                }
+                V::Void
+            }
+            "release" => {
+                if let Some(V::Mutex(m)) = args.first() {
+                    let mut m = m.borrow_mut();
+                    if !m.locked {
+                        panic!("unlock of unlocked mutex");
+                    }
+                    m.locked = false;
+                }
+                V::Void
+            }
+            "try_acquire" => {
+                if let Some(V::Mutex(m)) = args.first() {
+                    let mut m = m.borrow_mut();
+                    if m.locked {
+                        return V::Bool(false);
+                    }
+                    m.locked = true;
+                    return V::Bool(true);
+                }
+                V::Bool(false)
+            }
             "assert" | "assert_eq" => {
                 let ok = if base == "assert" {
                     args.first().map(|v| v.truthy()).unwrap_or(false)
@@ -1629,6 +1721,8 @@ fn type_name_of(v: &V) -> &'static str {
         V::En(_) => "enum",
         V::Tup(_) => "tuple",
         V::Func(..) => "function",
+        V::Chan(_) => "channel",
+        V::Mutex(_) => "mutex",
         V::Null => "null",
     }
 }

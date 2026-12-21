@@ -1,0 +1,38 @@
+// Classes: `new Type(args)` positional construction and single
+// inheritance via `extends` — parent fields form a prefix of the child
+// layout and parent methods resolve through the chain.
+class Animal {
+    name: string,
+    legs: int,
+}
+
+impl Animal {
+    func describe(self) -> string { return self.name }
+    func leg_count(self) -> int { return self.legs }
+}
+
+class Dog extends Animal {
+    good_boy: bool,
+}
+
+impl Dog {
+    func bark(self) -> string { return "woof" }
+}
+
+class Puppy extends Dog {
+    age: int,
+}
+
+func main() {
+    let d = new Dog("rex", 4, true)
+    assert_eq(d.describe(), "rex")
+    assert_eq(d.bark(), "woof")
+    assert_eq(d.leg_count(), 4)
+    assert_eq(d.good_boy, true)
+
+    let p = new Puppy("max", 4, true, 1)
+    assert_eq(p.describe(), "max")
+    assert_eq(p.bark(), "woof")
+    assert_eq(p.name, "max")
+    assert_eq(p.age, 1)
+}

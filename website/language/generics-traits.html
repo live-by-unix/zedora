@@ -15,7 +15,7 @@
 <body>
 <main id="zd-content"><article>
 <h1>Generics, Traits &amp; Classes</h1>
-<p class="page-desc">Generics monomorphize per call site and traits dispatch statically through them. Classes remain struct aliases. This page documents what actually works today.</p>
+<p class="page-desc">Generics monomorphize per call site — including generic structs and enums — and traits dispatch statically through them. This page documents what actually works today.</p>
 
 <h2 id="generics">Generics</h2>
 <p>Generic functions take type parameters that are <strong>inferred from call-site arguments</strong> and monomorphized — a specialized copy is generated per concrete type combination:</p>
@@ -39,7 +39,22 @@ func main() {
   <li>Field access, indexing, slicing, and builtin method calls on type parameters (dispatched dynamically at runtime for builtin methods)</li>
   <li>Multiple type parameters: <code>func pair&lt;A, B&gt;(a: A, b: B)</code></li>
 </ul>
-<p><strong>Limitations:</strong> generic <em>structs/enums</em> (<code>struct Pair&lt;T&gt;</code>) parse but fields keep their declared type — generic aggregate layouts are not monomorphized. Prefer concrete field types today.</p>
+<h2 id="generic-aggregates">Generic structs &amp; enums</h2>
+<p>Aggregate types take type parameters too, and each concrete use produces a specialized type with substituted field/variant types:</p>
+<pre class="code" data-lang="zda"><code>struct Pair&lt;T&gt; { first: T, second: T }
+enum Either&lt;L, R&gt; { Left(L), Right(R) }
+
+func swap&lt;T&gt;(p: Pair&lt;T&gt;) -&gt; Pair&lt;T&gt; {
+    return Pair&lt;T&gt; { first: p.second, second: p.first }
+}
+
+func main() {
+    let p = Pair&lt;int&gt; { first: 1, second: 2 }
+    let q = swap(p)               // Pair&lt;int&gt;
+    assert_eq(q.first, 2)
+    let e = Either&lt;string, int&gt;::Left("hi")
+}</code></pre>
+<p><strong>Status: implemented.</strong> Specializations work in signatures, struct/enum literals (<code>Pair&lt;int&gt; { .. }</code>, <code>Either&lt;string,int&gt;::Left(..)</code>), patterns (<code>Pair&lt;T&gt; { .. }</code>, <code>Name&lt;T&gt;::Variant(..)</code>), and inside generic function bodies — <code>Pair&lt;T&gt;</code> inside <code>swap&lt;T&gt;</code> remaps to <code>Pair&lt;int&gt;</code> when instantiated, including nested cases like <code>Wrapper&lt;Pair&lt;T&gt;&gt;</code>. Calling a generic aggregate without type arguments resolves to the bare generic declaration, which is rejected where a concrete type is required.</p>
 
 <h2 id="traits">Traits and interfaces</h2>
 <pre class="code" data-lang="zda"><code>trait Greet {
@@ -66,17 +81,33 @@ func main() {
     assert_eq(speak(Cat {}), "meow")
 }</code></pre>
 <p><strong>Status: implemented (static dispatch).</strong> Trait declarations parse bodyless method signatures; <code>impl Trait for Type</code> is checked against them — missing methods, wrong parameter counts/types, and return-type mismatches are errors (Z0450–Z0454). When a generic function calls a method on a type parameter, the call is resolved to the concrete impl at each monomorphized call site, so <code>speak&lt;Dog&gt;</code> calls <code>Dog::greet</code> and <code>speak&lt;Cat&gt;</code> calls <code>Cat::greet</code>.</p>
-<p><strong>Limitations:</strong> there are no trait objects or <code>dyn Trait</code> values for user-defined methods — dispatch is always static. <code>interface</code> parses as an alias for <code>trait</code>; supertrait syntax after <code>:</code> is accepted but not enforced. <code>where</code> clauses parse but constraints are not checked.</p>
+<p><strong>Limitations:</strong> there are no trait objects or <code>dyn Trait</code> values for user-defined methods — dispatch is always static. <code>interface</code> parses as an alias for <code>trait</code>; supertrait syntax after <code>:</code> is accepted but not enforced.</p>
 
 <h2 id="classes">Classes</h2>
-<pre class="code" data-lang="zda"><code>class Widget {
-    title: string,
-    count: int,
+<pre class="code" data-lang="zda"><code>class Animal {
+    name: string,
+}
+
+class Dog extends Animal {
+    good: bool,
+}
+
+func main() {
+    let d = new Dog("rex", true)   // positional constructor args
+    println(d.name)                // inherited field
+    println(d.good)
 }</code></pre>
-<p><strong>Status:</strong> <code>class</code> parses into the same AST node as <code>struct</code> with an <code>is_class</code> flag. Construction, field access, and <code>impl</code> methods work identically to structs. There are <strong>no</strong> constructors, destructors, inheritance (<code>extends</code> is reserved but unimplemented), or virtual dispatch.</p>
+<p><strong>Status: implemented (single inheritance).</strong> <code>class</code> shares the struct representation. <code>new Type(a, b, ...)</code> constructs positionally against the merged field list. <code>class B extends A</code> merges <code>A</code>'s fields as a prefix of <code>B</code>'s layout — redeclaring a parent field overwrites its slot — and method lookup walks the <code>extends</code> chain, so inherited methods work on the child. Errors: Z0457 (unknown/self/generic parent), Z0458 (inheritance cycle). There are no destructors or virtual dispatch.</p>
 
 <h2 id="where">Where clauses</h2>
-<p><code>where</code> clauses parse after declarations (<code>func f&lt;T&gt;(x: T) -&gt; T where T: Clone { ... }</code>) but constraints are not enforced — they are accepted and ignored.</p>
+<p><code>where</code> clauses constrain generic type parameters and are <strong>enforced at instantiation</strong>:</p>
+<pre class="code" data-lang="zda"><code>func speak&lt;T&gt;(x: T) -&gt; string where T: Greet {
+    return x.greet()
+}
+
+// speak(Dog {})  -&gt; ok, Dog implements Greet
+// speak(42)      -&gt; error: type 'int' does not implement trait 'Greet' [Z0456]</code></pre>
+<p>Multiple bounds repeat the parameter (<code>where T: A, T: B</code>); each concrete type argument must implement every listed trait.</p>
 
 <h2 id="caveats">Caveats</h2>
 <ul>

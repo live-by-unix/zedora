@@ -202,6 +202,13 @@ pub struct StructInfo {
     pub doc: Option<String>,
     /// Methods: function item indices within module items.
     pub methods: Vec<usize>,
+    /// For monomorphized specializations (`Pair<int>`): the base generic
+    /// name (`Pair`). `None` for ordinary declarations.
+    pub origin: Option<String>,
+    /// Concrete type arguments of a specialization (empty for base decls).
+    pub spec_args: Vec<Type>,
+    /// `extends` parent struct id (single inheritance, non-generic parents).
+    pub extends: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -212,6 +219,10 @@ pub struct EnumInfo {
     pub module: usize,
     pub doc: Option<String>,
     pub methods: Vec<usize>,
+    /// For monomorphized specializations: the base generic name.
+    pub origin: Option<String>,
+    /// Concrete type arguments of a specialization.
+    pub spec_args: Vec<Type>,
 }
 
 #[derive(Clone, Debug)]
@@ -236,6 +247,8 @@ pub struct FuncSig {
     pub self_type: Option<u32>, // Struct/Enum id for `self`
     pub span: Span,
     pub doc: Option<String>,
+    /// `where` clause predicates (trait bounds on type parameters).
+    pub where_clause: Vec<WherePred>,
 }
 
 /// Global type registry shared by all modules.
@@ -254,6 +267,9 @@ pub struct Registry {
     pub traits: HashMap<String, TraitSig>,
     /// (trait_name, type_name) pairs from `impl Trait for Type`
     pub trait_impls: Vec<(String, String)>,
+    /// Monomorphized aggregate cache: "S:Pair<int>" / "E:Opt2<int, string>"
+    /// -> struct/enum id.
+    pub agg_spec: HashMap<String, u32>,
 }
 
 /// Signature of a trait method declaration.
@@ -924,6 +940,18 @@ impl<'a> Context<'a> {
             self.register_traits(mi);
             self.register_funcs(mi);
         }
+        // Resolve struct fields / enum variants up front so generic
+        // aggregate specialization during body checking sees them.
+        for mi in 0..self.raw.len() {
+            self.fill_type_fields(mi);
+        }
+        // Merge `extends` parents into child field lists (parent fields
+        // form a prefix so inherited methods keep valid field indices).
+        self.merge_inherited_fields();
+        // Specs created while registering signatures (e.g. `Pair<T>` in a
+        // parameter list) predate field resolution — refill them now that
+        // base decls are complete.
+        refill_specs(&mut self.registry);
         // Third pass: type-check bodies.
         for mi in 0..self.raw.len() {
             self.check_module(mi);
@@ -946,6 +974,9 @@ impl<'a> Context<'a> {
                         is_class: sd.is_class,
                         doc: item.doc.clone(),
                         methods: vec![],
+                        origin: None,
+                        spec_args: vec![],
+                        extends: None,
                     });
                     self.registry.struct_by_name.insert(sd.name.clone(), id);
                 }
@@ -958,6 +989,8 @@ impl<'a> Context<'a> {
                         module: mi,
                         doc: item.doc.clone(),
                         methods: vec![],
+                        origin: None,
+                        spec_args: vec![],
                     });
                     self.registry.enum_by_name.insert(ed.name.clone(), id);
                 }
@@ -969,6 +1002,207 @@ impl<'a> Context<'a> {
                 _ => {}
             }
         }
+    }
+
+    /// Populate struct fields and enum variants for a module. Idempotent —
+    /// runs once before body checking (and the check_module loop re-fills
+    /// the same values harmlessly).
+    fn fill_type_fields(&mut self, mi: usize) {
+        let items = self.raw[mi].ast.items.clone();
+        for item in &items {
+            match &item.kind {
+                ItemKind::Struct(sd) => {
+                    if let Some(&sid) = self.registry.struct_by_name.get(&sd.name) {
+                        let fields: Vec<(String, Type)> = sd
+                            .fields
+                            .iter()
+                            .map(|f| {
+                                (
+                                    f.name.clone(),
+                                    self.resolve_type_ref(&f.ty, &sd.type_params, mi),
+                                )
+                            })
+                            .collect();
+                        let vis = sd.fields.iter().map(|f| f.vis).collect();
+                        self.registry.structs[sid as usize].fields = fields;
+                        self.registry.structs[sid as usize].field_vis = vis;
+                    }
+                }
+                ItemKind::Enum(ed) => {
+                    if let Some(&eid) = self.registry.enum_by_name.get(&ed.name) {
+                        let variants: Vec<VariantInfo> = ed
+                            .variants
+                            .iter()
+                            .enumerate()
+                            .map(|(i, v)| VariantInfo {
+                                name: v.name.clone(),
+                                fields: v
+                                    .fields
+                                    .iter()
+                                    .map(|t| self.resolve_type_ref(t, &ed.type_params, mi))
+                                    .collect(),
+                                named_fields: vec![],
+                                index: i,
+                            })
+                            .collect();
+                        self.registry.enums[eid as usize].variants = variants;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Resolve `extends` clauses and merge parent fields into each child.
+    /// Parent fields form a prefix of the child's field list so methods
+    /// compiled against the parent keep valid field indices; a child field
+    /// redeclaring a parent name overwrites the inherited slot.
+    fn merge_inherited_fields(&mut self) {
+        // (struct id, parent name, parent is generic, file idx)
+        let mut links: Vec<(u32, String, bool, usize)> = Vec::new();
+        for mi in 0..self.raw.len() {
+            let fidx = self.raw[mi].file_idx;
+            for item in &self.raw[mi].ast.items {
+                let ItemKind::Struct(sd) = &item.kind else {
+                    continue;
+                };
+                let Some(tr) = &sd.extends else { continue };
+                let Some(&sid) = self.registry.struct_by_name.get(&sd.name) else {
+                    continue;
+                };
+                let (pname, gen) = match tr {
+                    TypeRef::Named(n) => (n.clone(), false),
+                    TypeRef::Path(segs) => match segs.last() {
+                        Some(n) => (n.clone(), false),
+                        None => continue,
+                    },
+                    TypeRef::Generic { name, args } => (name.clone(), !args.is_empty()),
+                    _ => {
+                        self.diags.error(Diagnostic::error(
+                            fidx,
+                            item.span,
+                            "Z0457",
+                            "extends requires a plain type name".to_string(),
+                        ));
+                        continue;
+                    }
+                };
+                links.push((sid, pname, gen, fidx));
+            }
+        }
+        for (sid, pname, gen, fidx) in links {
+            let Some(&pid) = self.registry.struct_by_name.get(&pname) else {
+                self.diags.error(Diagnostic::error(
+                    fidx,
+                    Span::default(),
+                    "Z0457",
+                    format!("cannot find parent struct '{}' in extends clause", pname),
+                ));
+                continue;
+            };
+            if pid == sid {
+                self.diags.error(Diagnostic::error(
+                    fidx,
+                    Span::default(),
+                    "Z0458",
+                    format!("struct '{}' cannot extend itself", pname),
+                ));
+                continue;
+            }
+            let pinfo = self.registry.structs[pid as usize].clone();
+            if pinfo.type_params.is_empty() == false {
+                self.diags.error(Diagnostic::error(
+                    fidx,
+                    Span::default(),
+                    "Z0457",
+                    format!("generic parent '{}' is not supported in extends", pname),
+                ));
+                continue;
+            }
+            if gen {
+                self.diags.error(Diagnostic::error(
+                    fidx,
+                    Span::default(),
+                    "Z0457",
+                    "generic type arguments are not supported in extends".to_string(),
+                ));
+                continue;
+            }
+            self.registry.structs[sid as usize].extends = Some(pid);
+        }
+        // Compute merged field lists for every struct (parents first via
+        // recursion), then write them back so reads during the compute
+        // phase always see the pre-merge (own) fields.
+        let n = self.registry.structs.len();
+        let mut merged: HashMap<u32, Vec<(String, Type, Visibility)>> = HashMap::new();
+        for sid in 0..n as u32 {
+            let mut stack = vec![sid];
+            self.compute_merged_fields(sid, &mut stack, &mut merged);
+        }
+        for (sid, fields) in merged {
+            if let Some(info) = self.registry.structs.get_mut(sid as usize) {
+                info.fields = fields
+                    .iter()
+                    .map(|(n, t, _)| (n.clone(), t.clone()))
+                    .collect();
+                info.field_vis = fields.iter().map(|(_, _, v)| *v).collect();
+            }
+        }
+    }
+
+    /// Recursively compute the merged (parent-prefix) field list for `sid`.
+    /// `merged` memoizes results; `stack` detects inheritance cycles.
+    fn compute_merged_fields(
+        &mut self,
+        sid: u32,
+        stack: &mut Vec<u32>,
+        merged: &mut HashMap<u32, Vec<(String, Type, Visibility)>>,
+    ) -> Vec<(String, Type, Visibility)> {
+        if let Some(f) = merged.get(&sid) {
+            return f.clone();
+        }
+        if stack.iter().filter(|&&s| s == sid).count() > 1 {
+            let fidx = self
+                .registry
+                .structs
+                .get(sid as usize)
+                .map(|s| self.raw.get(s.module).map(|m| m.file_idx).unwrap_or(0))
+                .unwrap_or(0);
+            self.diags.error(Diagnostic::error(
+                fidx,
+                Span::default(),
+                "Z0458",
+                "cyclic inheritance chain detected".to_string(),
+            ));
+            return vec![];
+        }
+        let info = match self.registry.structs.get(sid as usize) {
+            Some(i) => i.clone(),
+            None => return vec![],
+        };
+        let mut out: Vec<(String, Type, Visibility)> = match info.extends {
+            Some(pid) => {
+                stack.push(sid);
+                let p = self.compute_merged_fields(pid, stack, merged);
+                stack.pop();
+                p
+            }
+            None => vec![],
+        };
+        for ((n, t), v) in info
+            .fields
+            .iter()
+            .cloned()
+            .zip(info.field_vis.iter().cloned())
+        {
+            if let Some(slot) = out.iter_mut().find(|(mn, _, _)| *mn == n) {
+                *slot = (n, t, v);
+            } else {
+                out.push((n, t, v));
+            }
+        }
+        merged.insert(sid, out.clone());
+        out
     }
 
     /// Register trait/interface declarations so `impl Trait for Type`
@@ -1200,6 +1434,7 @@ impl<'a> Context<'a> {
             self_type,
             span: Span::default(),
             doc,
+            where_clause: f.where_clause.clone(),
         }
     }
 
@@ -1249,11 +1484,11 @@ impl<'a> Context<'a> {
                     )),
                     "Tuple" => Type::Tuple(resolved_args),
                     _ => {
-                        // user generic struct/enum
+                        // user generic struct/enum — monomorphize
                         if let Some(&sid) = self.registry.struct_by_name.get(name) {
-                            Type::Struct(sid)
+                            self.specialize_agg(true, name, resolved_args, mi)
                         } else if let Some(&eid) = self.registry.enum_by_name.get(name) {
-                            Type::Enum(eid)
+                            self.specialize_agg(false, name, resolved_args, mi)
                         } else {
                             self.named_type(name, tps)
                         }
@@ -1322,6 +1557,84 @@ impl<'a> Context<'a> {
                     Type::Dyn
                 }
             }
+        }
+    }
+
+    /// Monomorphize a generic struct/enum at concrete type arguments.
+    /// Returns `Type::Struct`/`Type::Enum` of the specialized declaration;
+    /// non-generic declarations are returned unchanged (args ignored).
+    fn specialize_agg(
+        &mut self,
+        is_struct: bool,
+        base_name: &str,
+        args: Vec<Type>,
+        mi: usize,
+    ) -> Type {
+        let file_idx = self.raw.get(mi).map(|m| m.file_idx).unwrap_or(0);
+        let kind = if is_struct { 'S' } else { 'E' };
+        let arg_str = args
+            .iter()
+            .map(|t| t.display(&self.registry))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let key = format!("{}:{}<{}>", kind, base_name, arg_str);
+        if let Some(&id) = self.registry.agg_spec.get(&key) {
+            return if is_struct {
+                Type::Struct(id)
+            } else {
+                Type::Enum(id)
+            };
+        }
+        macro_rules! agg_err {
+            ($code:expr, $msg:expr) => {{
+                self.diags
+                    .error(Diagnostic::error(file_idx, Span::default(), $code, $msg));
+            }};
+        }
+        if is_struct {
+            let Some(base) = self.registry.struct_by_name.get(base_name).copied() else {
+                return Type::Dyn;
+            };
+            let binfo = self.registry.structs[base as usize].clone();
+            if binfo.type_params.is_empty() {
+                return Type::Struct(base);
+            }
+            if args.len() != binfo.type_params.len() {
+                agg_err!(
+                    "Z0455",
+                    format!(
+                        "struct '{}' expects {} type argument(s), got {}",
+                        base_name,
+                        binfo.type_params.len(),
+                        args.len()
+                    )
+                );
+                return Type::Struct(base);
+            }
+            let nid = create_agg_spec(&mut self.registry, true, base_name, base, args);
+            return Type::Struct(nid);
+        } else {
+            let Some(base) = self.registry.enum_by_name.get(base_name).copied() else {
+                return Type::Dyn;
+            };
+            let binfo = self.registry.enums[base as usize].clone();
+            if binfo.type_params.is_empty() {
+                return Type::Enum(base);
+            }
+            if args.len() != binfo.type_params.len() {
+                agg_err!(
+                    "Z0455",
+                    format!(
+                        "enum '{}' expects {} type argument(s), got {}",
+                        base_name,
+                        binfo.type_params.len(),
+                        args.len()
+                    )
+                );
+                return Type::Enum(base);
+            }
+            let nid = create_agg_spec(&mut self.registry, false, base_name, base, args);
+            return Type::Enum(nid);
         }
     }
 
@@ -1407,21 +1720,26 @@ impl<'a> Context<'a> {
                     }
                 }
                 ItemKind::Struct(sd) => {
-                    // fill in fields now that types can resolve
+                    // fill in fields now that types can resolve — skip
+                    // structs with a resolved `extends` parent: their field
+                    // list was already merged (parent prefix + own fields)
+                    // by merge_inherited_fields.
                     if let Some(&sid) = self.registry.struct_by_name.get(&sd.name) {
-                        let fields: Vec<(String, Type)> = sd
-                            .fields
-                            .iter()
-                            .map(|f| {
-                                (
-                                    f.name.clone(),
-                                    self.resolve_type_ref(&f.ty, &sd.type_params, mi),
-                                )
-                            })
-                            .collect();
-                        let vis = sd.fields.iter().map(|f| f.vis).collect();
-                        self.registry.structs[sid as usize].fields = fields;
-                        self.registry.structs[sid as usize].field_vis = vis;
+                        if self.registry.structs[sid as usize].extends.is_none() {
+                            let fields: Vec<(String, Type)> = sd
+                                .fields
+                                .iter()
+                                .map(|f| {
+                                    (
+                                        f.name.clone(),
+                                        self.resolve_type_ref(&f.ty, &sd.type_params, mi),
+                                    )
+                                })
+                                .collect();
+                            let vis = sd.fields.iter().map(|f| f.vis).collect();
+                            self.registry.structs[sid as usize].fields = fields;
+                            self.registry.structs[sid as usize].field_vis = vis;
+                        }
                     }
                     if let Some(&sid) = self.registry.struct_by_name.get(&sd.name) {
                         titems.push(TItem::Struct(sid));
@@ -1772,6 +2090,7 @@ impl<'a, 'b> Checker<'a, 'b> {
                 if let Some(i) = &init_te {
                     if let Some(d) = &declared {
                         self.check_assignable(d, &i.ty, i.span, "initializer type mismatch");
+                        self.check_int_literal(d, i);
                     }
                 }
                 let slot = self.declare(name, ty.clone(), *is_mut);
@@ -1801,6 +2120,7 @@ impl<'a, 'b> Checker<'a, 'b> {
                     self.check_assignable(&t.ty, &res, span, "compound assignment type mismatch");
                 } else {
                     self.check_assignable(&t.ty, &v.ty, v.span, "assignment type mismatch");
+                    self.check_int_literal(&t.ty, &v);
                 }
                 TStmtKind::Assign {
                     target: t,
@@ -1885,6 +2205,7 @@ impl<'a, 'b> Checker<'a, 'b> {
                     {
                         let rt = self.ret_ty.clone();
                         self.check_assignable(&rt, &t.ty, t.span, "return type mismatch");
+                        self.check_int_literal(&rt, t);
                     }
                 } else if self.ret_ty != Type::Void {
                     self.cx.diags.error(Diagnostic::error(
@@ -1953,6 +2274,55 @@ impl<'a, 'b> Checker<'a, 'b> {
         out
     }
 
+    /// Resolve the aggregate id for a struct/enum pattern. When the
+    /// scrutinee's type is a specialization (or decl) of the named base,
+    /// prefer it so `Opt2::V` and `Opt2<int>::V` both match an `Opt2<int>`
+    /// value; explicit `type_args` force specialization otherwise.
+    fn pattern_agg_id(
+        &mut self,
+        name: &str,
+        type_args: &[TypeRef],
+        scrut_ty: &Type,
+        is_struct: bool,
+    ) -> Option<u32> {
+        let scrut_id = match (is_struct, scrut_ty) {
+            (true, Type::Struct(sid)) => Some(*sid),
+            (false, Type::Enum(eid)) => Some(*eid),
+            _ => None,
+        };
+        if let Some(sid) = scrut_id {
+            let base = if is_struct {
+                self.cx
+                    .registry
+                    .structs
+                    .get(sid as usize)
+                    .map(|s| s.origin.clone().unwrap_or_else(|| s.name.clone()))
+            } else {
+                self.cx
+                    .registry
+                    .enums
+                    .get(sid as usize)
+                    .map(|e| e.origin.clone().unwrap_or_else(|| e.name.clone()))
+            };
+            if base.as_deref() == Some(name) {
+                return Some(sid);
+            }
+        }
+        if type_args.is_empty() {
+            return if is_struct {
+                self.cx.registry.struct_by_name.get(name).copied()
+            } else {
+                self.cx.registry.enum_by_name.get(name).copied()
+            };
+        }
+        let args: Vec<Type> = type_args.iter().map(|t| self.resolve_type(t)).collect();
+        match self.cx.specialize_agg(is_struct, name, args, self.module) {
+            Type::Struct(sid) => Some(sid),
+            Type::Enum(eid) => Some(eid),
+            _ => None,
+        }
+    }
+
     fn pat(&mut self, p: &Pattern, scrut_ty: &Type) -> TPat {
         match p {
             Pattern::Wildcard => TPat::Wildcard,
@@ -1995,9 +2365,13 @@ impl<'a, 'b> Checker<'a, 'b> {
                     .collect();
                 TPat::Tuple(pats)
             }
-            Pattern::Struct { name, fields } => {
-                // resolve struct by name
-                let id = self.cx.registry.struct_by_name.get(name).copied();
+            Pattern::Struct {
+                name,
+                type_args,
+                fields,
+            } => {
+                // resolve struct by name (or specialize `Name<T>`)
+                let id = self.pattern_agg_id(name, type_args, scrut_ty, true);
                 match id {
                     Some(sid) => {
                         let sfields = self.cx.registry.structs[sid as usize].fields.clone();
@@ -2033,6 +2407,7 @@ impl<'a, 'b> Checker<'a, 'b> {
             }
             Pattern::Enum {
                 name,
+                type_args,
                 variant,
                 fields,
             } => {
@@ -2099,7 +2474,7 @@ impl<'a, 'b> Checker<'a, 'b> {
                     );
                     return TPat::Wildcard;
                 }
-                let eid = self.cx.registry.enum_by_name.get(name).copied();
+                let eid = self.pattern_agg_id(name, type_args, scrut_ty, false);
                 match eid {
                     Some(id) => {
                         let info = self.cx.registry.enums[id as usize].clone();
@@ -2255,6 +2630,10 @@ impl<'a, 'b> Checker<'a, 'b> {
                     Lit::Bool(_) => Type::Bool,
                     Lit::Null => Type::Null,
                 };
+                // Range-check suffixed integer literals (`300i8` etc.).
+                if let Lit::Int { value, .. } = l {
+                    check_int_literal_value(&mut self.cx.diags, self.file_idx, span, *value, &ty);
+                }
                 te!(TExprKind::Lit(lit), ty)
             }
             ExprKind::Ident(name) => {
@@ -2322,6 +2701,20 @@ impl<'a, 'b> Checker<'a, 'b> {
                                 "Z0411",
                                 format!("cannot negate {}", inner.ty.display(&self.cx.registry)),
                             );
+                        }
+                        // `-<lit>` where the literal has an unsigned type is
+                        // always out of range.
+                        if let TExprKind::Lit(TLit::Int(v)) = &inner.kind {
+                            if let Some((0, _)) = int_range(&inner.ty) {
+                                if *v != 0 {
+                                    self.cx.diags.error(Diagnostic::error(
+                                        self.file_idx,
+                                        span,
+                                        "Z0459",
+                                        format!("cannot negate unsigned literal {}", v),
+                                    ));
+                                }
+                            }
                         }
                         inner.ty.clone()
                     }
@@ -2560,10 +2953,18 @@ impl<'a, 'b> Checker<'a, 'b> {
             }
             ExprKind::StructLit {
                 name,
-                type_args: _,
+                type_args,
                 fields,
             } => {
-                let id = self.cx.registry.struct_by_name.get(name).copied();
+                let id = if !type_args.is_empty() {
+                    let tys: Vec<Type> = type_args.iter().map(|t| self.resolve_type(t)).collect();
+                    match self.cx.specialize_agg(true, name, tys, self.module) {
+                        Type::Struct(sid) => Some(sid),
+                        _ => None,
+                    }
+                } else {
+                    self.cx.registry.struct_by_name.get(name).copied()
+                };
                 match id {
                     Some(sid) => {
                         let sinfo = self.cx.registry.structs[sid as usize].clone();
@@ -2607,10 +3008,19 @@ impl<'a, 'b> Checker<'a, 'b> {
             }
             ExprKind::EnumLit {
                 name,
+                type_args,
                 variant,
                 args,
             } => {
-                let eid = self.cx.registry.enum_by_name.get(name).copied();
+                let eid = if !type_args.is_empty() {
+                    let tys: Vec<Type> = type_args.iter().map(|t| self.resolve_type(t)).collect();
+                    match self.cx.specialize_agg(false, name, tys, self.module) {
+                        Type::Enum(id) => Some(id),
+                        _ => None,
+                    }
+                } else {
+                    self.cx.registry.enum_by_name.get(name).copied()
+                };
                 match eid {
                     Some(id) => {
                         let einfo = self.cx.registry.enums[id as usize].clone();
@@ -3221,7 +3631,7 @@ impl<'a, 'b> Checker<'a, 'b> {
             // the call site gets a concrete return type.
             if !sig.type_params.is_empty() {
                 for (p, a) in sig.params.iter().zip(tes.iter()) {
-                    unify_param(&p.1, &a.ty, &mut subst);
+                    unify_param(&p.1, &a.ty, &mut subst, &self.cx.registry);
                 }
             }
             for (i, (p, a)) in sig.params.iter().zip(tes.iter()).enumerate() {
@@ -3232,6 +3642,7 @@ impl<'a, 'b> Checker<'a, 'b> {
                     a.span,
                     &format!("argument {} type mismatch", i + 1),
                 );
+                self.check_int_literal(&pt, a);
             }
         }
         let ret_ty = sig_idx
@@ -3308,10 +3719,10 @@ impl<'a, 'b> Checker<'a, 'b> {
                 let mut subst: HashMap<String, Type> = HashMap::new();
                 if !sig.type_params.is_empty() {
                     if let Some(pt) = sig.params.first() {
-                        unify_param(&pt.1, &rty, &mut subst);
+                        unify_param(&pt.1, &rty, &mut subst, &self.cx.registry);
                     }
                     for (p, a) in sig.params.iter().skip(1).zip(tes.iter()) {
-                        unify_param(&p.1, &a.ty, &mut subst);
+                        unify_param(&p.1, &a.ty, &mut subst, &self.cx.registry);
                     }
                 }
                 for (i, (p, a)) in sig.params.iter().skip(1).zip(tes.iter()).enumerate() {
@@ -3322,6 +3733,7 @@ impl<'a, 'b> Checker<'a, 'b> {
                         a.span,
                         &format!("argument {} type mismatch", i + 1),
                     );
+                    self.check_int_literal(&pt, a);
                 }
                 let ret = subst_ty(&sig.ret, &subst);
                 TExpr {
@@ -3412,21 +3824,53 @@ impl<'a, 'b> Checker<'a, 'b> {
     }
 
     fn find_method(&self, id: usize, is_struct: bool, name: &str) -> Option<usize> {
-        let methods = if is_struct {
-            self.cx.registry.structs.get(id).map(|s| s.methods.clone())
-        } else {
-            self.cx.registry.enums.get(id).map(|e| e.methods.clone())
-        };
-        methods.and_then(|ms| {
-            ms.into_iter().find(|&mi| {
+        // Walk the `extends` chain so inherited methods resolve on
+        // subclasses. Parent fields are a prefix of the child's layout, so
+        // the parent's compiled field indices stay valid.
+        let mut cur = Some((id as u32, is_struct));
+        let mut depth = 0usize;
+        while let Some((cid, cstruct)) = cur {
+            depth += 1;
+            if depth > 64 {
+                return None;
+            }
+            let methods = if cstruct {
                 self.cx
                     .registry
-                    .funcs
-                    .get(mi)
-                    .map(|s| s.name == name)
-                    .unwrap_or(false)
-            })
-        })
+                    .structs
+                    .get(cid as usize)
+                    .map(|s| s.methods.clone())
+            } else {
+                self.cx
+                    .registry
+                    .enums
+                    .get(cid as usize)
+                    .map(|e| e.methods.clone())
+            };
+            if let Some(ms) = methods {
+                if let Some(mi) = ms.into_iter().find(|&mi| {
+                    self.cx
+                        .registry
+                        .funcs
+                        .get(mi)
+                        .map(|s| s.name == name)
+                        .unwrap_or(false)
+                }) {
+                    return Some(mi);
+                }
+            }
+            cur = if cstruct {
+                self.cx
+                    .registry
+                    .structs
+                    .get(cid as usize)
+                    .and_then(|s| s.extends)
+                    .map(|p| (p, true))
+            } else {
+                None
+            };
+        }
+        None
     }
 
     fn find_prelude_method(&self, _kind: &str, _name: &str) -> Option<usize> {
@@ -3440,8 +3884,52 @@ impl<'a, 'b> Checker<'a, 'b> {
         self.check_assignable(a, b, span, ctx);
     }
 
+    /// Two aggregate types are compatible when they are the same
+    /// declaration, or specializations of the same generic base whose
+    /// concrete arguments are compatible. A bare generic (`Pair`) is
+    /// compatible with any of its specializations (`Pair<int>`).
+    fn aggregate_compatible(&self, a: &Type, b: &Type) -> bool {
+        fn agg_key<'r>(reg: &'r Registry, t: &Type) -> Option<(char, &'r str, &'r [Type], bool)> {
+            match t {
+                Type::Struct(id) => reg.structs.get(*id as usize).map(|s| {
+                    (
+                        'S',
+                        s.origin.as_deref().unwrap_or(s.name.as_str()),
+                        s.spec_args.as_slice(),
+                        !s.type_params.is_empty(),
+                    )
+                }),
+                Type::Enum(id) => reg.enums.get(*id as usize).map(|e| {
+                    (
+                        'E',
+                        e.origin.as_deref().unwrap_or(e.name.as_str()),
+                        e.spec_args.as_slice(),
+                        !e.type_params.is_empty(),
+                    )
+                }),
+                _ => None,
+            }
+        }
+        let (Some((ak, an, aa, ag)), Some((bk, bn, ba, bg))) =
+            (agg_key(&self.cx.registry, a), agg_key(&self.cx.registry, b))
+        else {
+            return false;
+        };
+        if ak != bk || an != bn {
+            return false;
+        }
+        // bare generic decl is compatible with any specialization
+        if ag || bg {
+            return true;
+        }
+        aa.len() == ba.len() && aa.iter().zip(ba.iter()).all(|(x, y)| type_compatible(x, y))
+    }
+
     fn check_assignable(&mut self, expected: &Type, actual: &Type, span: Span, ctx: &str) {
         if type_compatible(expected, actual) {
+            return;
+        }
+        if self.aggregate_compatible(expected, actual) {
             return;
         }
         // numeric coercion allowed
@@ -3474,6 +3962,34 @@ impl<'a, 'b> Checker<'a, 'b> {
                 actual.display(&self.cx.registry)
             ),
         ));
+    }
+
+    /// If `e` is an integer literal and `target` is a fixed-width integer
+    /// type, verify the literal fits the target's range (Z0459).
+    fn check_int_literal(&mut self, target: &Type, e: &TExpr) {
+        match &e.kind {
+            TExprKind::Lit(TLit::Int(v)) => {
+                check_int_literal_value(&mut self.cx.diags, self.file_idx, e.span, *v, target);
+            }
+            // `-<lit>` is a unary expr, not part of the literal — check the
+            // negated value against the target range.
+            TExprKind::Unary {
+                op: UnOp::Neg,
+                expr: inner,
+                ..
+            } => {
+                if let TExprKind::Lit(TLit::Int(v)) = &inner.kind {
+                    check_int_literal_value(
+                        &mut self.cx.diags,
+                        self.file_idx,
+                        e.span,
+                        v.saturating_neg(),
+                        target,
+                    );
+                }
+            }
+            _ => {}
+        }
     }
 
     fn expect_bool(&mut self, ty: &Type, span: Span, what: &str) {
@@ -3666,6 +4182,534 @@ fn numeric_promote(l: &Type, r: &Type) -> Type {
     l.clone()
 }
 
+/// Resolve a `where` predicate type to a concrete `Type` during
+/// monomorphization. Type parameters map through `subst`; aggregate type
+/// arguments are ignored for bound checking (impls register under the
+/// base name anyway).
+fn resolve_where_ty(
+    tr: &TypeRef,
+    tparams: &[String],
+    subst: &HashMap<String, Type>,
+    reg: &Registry,
+) -> Option<Type> {
+    match tr {
+        TypeRef::Named(n) => {
+            if let Some(t) = subst.get(n) {
+                return Some(t.clone());
+            }
+            if tparams.contains(n) {
+                return Some(Type::Param(n.clone()));
+            }
+            Some(named_type_simple(n, reg))
+        }
+        TypeRef::Path(segs) => segs.last().and_then(|n| {
+            if let Some(t) = subst.get(n) {
+                Some(t.clone())
+            } else {
+                Some(named_type_simple(n, reg))
+            }
+        }),
+        TypeRef::Generic { name, .. } => Some(named_type_simple(name, reg)),
+        TypeRef::Option(inner) => {
+            resolve_where_ty(inner, tparams, subst, reg).map(|t| Type::Option(Box::new(t)))
+        }
+        TypeRef::Result(t, e) => Some(Type::Result(
+            Box::new(resolve_where_ty(t, tparams, subst, reg)?),
+            Box::new(resolve_where_ty(e, tparams, subst, reg)?),
+        )),
+        TypeRef::Array(inner) => {
+            resolve_where_ty(inner, tparams, subst, reg).map(|t| Type::Array(Box::new(t)))
+        }
+        TypeRef::Tuple(ts) => Some(Type::Tuple(
+            ts.iter()
+                .map(|t| resolve_where_ty(t, tparams, subst, reg))
+                .collect::<Option<Vec<_>>>()?,
+        )),
+        TypeRef::Ref(inner) => {
+            resolve_where_ty(inner, tparams, subst, reg).map(|t| Type::Ref(Box::new(t)))
+        }
+        TypeRef::Ptr(inner) => {
+            resolve_where_ty(inner, tparams, subst, reg).map(|t| Type::Ptr(Box::new(t)))
+        }
+        TypeRef::Fn { params, ret } => Some(Type::Fn(
+            params
+                .iter()
+                .map(|t| resolve_where_ty(t, tparams, subst, reg))
+                .collect::<Option<Vec<_>>>()?,
+            Box::new(resolve_where_ty(ret, tparams, subst, reg)?),
+        )),
+        TypeRef::Dyn | TypeRef::Infer => Some(Type::Dyn),
+        TypeRef::Unit => Some(Type::Unit),
+    }
+}
+
+fn named_type_simple(n: &str, reg: &Registry) -> Type {
+    match n {
+        "void" | "unit" | "()" => Type::Void,
+        "bool" | "boolean" => Type::Bool,
+        "char" => Type::Char,
+        "string" | "str" | "String" => Type::Str,
+        "int" | "i64" | "long" => Type::Int,
+        "i8" => Type::I8,
+        "i16" => Type::I16,
+        "i32" => Type::I32,
+        "i128" => Type::I128,
+        "u8" => Type::U8,
+        "u16" => Type::U16,
+        "u32" => Type::U32,
+        "u64" => Type::U64,
+        "u128" => Type::U128,
+        "float" | "f32" => Type::Float,
+        "double" | "f64" => Type::Double,
+        "dynamic" | "dyn" | "any" | "object" => Type::Dyn,
+        "Option" => Type::Option(Box::new(Type::Dyn)),
+        _ => {
+            if let Some(&sid) = reg.struct_by_name.get(n) {
+                Type::Struct(sid)
+            } else if let Some(&eid) = reg.enum_by_name.get(n) {
+                Type::Enum(eid)
+            } else {
+                Type::Dyn
+            }
+        }
+    }
+}
+
+/// The name under which `impl Trait for Type` registers `ty` — matches
+/// `trait_impls` entries. Specializations report their base name.
+fn bound_type_name(ty: &Type, reg: &Registry) -> Option<String> {
+    Some(match ty {
+        Type::Bool => "bool".into(),
+        Type::Char => "char".into(),
+        Type::Str => "string".into(),
+        Type::Int | Type::I64 => "int".into(),
+        Type::I8 => "i8".into(),
+        Type::I16 => "i16".into(),
+        Type::I32 => "i32".into(),
+        Type::I128 => "i128".into(),
+        Type::U8 => "u8".into(),
+        Type::U16 => "u16".into(),
+        Type::U32 => "u32".into(),
+        Type::U64 => "u64".into(),
+        Type::U128 => "u128".into(),
+        Type::Float => "float".into(),
+        Type::Double => "double".into(),
+        Type::Struct(id) => reg
+            .structs
+            .get(*id as usize)
+            .map(|s| s.origin.clone().unwrap_or_else(|| s.name.clone()))?,
+        Type::Enum(id) => reg
+            .enums
+            .get(*id as usize)
+            .map(|e| e.origin.clone().unwrap_or_else(|| e.name.clone()))?,
+        _ => return None,
+    })
+}
+
+/// Enforce `where` clause trait bounds on concrete type arguments during
+/// monomorphization. Bounds naming undeclared traits are ignored (builtin
+/// bounds like `Copy`/`Clone` are not yet modeled).
+fn check_where_clause(
+    sig: &FuncSig,
+    subst: &HashMap<String, Type>,
+    reg: &Registry,
+    diags: &mut Diagnostics,
+    file_idx: usize,
+    span: Span,
+) {
+    if sig.where_clause.is_empty() {
+        return;
+    }
+    for pred in &sig.where_clause {
+        let Some(ty) = resolve_where_ty(&pred.ty, &sig.type_params, subst, reg) else {
+            continue;
+        };
+        if ty_has_param(&ty) || matches!(ty, Type::Dyn | Type::Param(_)) {
+            continue;
+        }
+        let Some(tname) = bound_type_name(&ty, reg) else {
+            continue;
+        };
+        for bound in &pred.bounds {
+            if !reg.traits.contains_key(bound) {
+                continue;
+            }
+            let ok = reg
+                .trait_impls
+                .iter()
+                .any(|(t, n)| t == bound && n == &tname);
+            if !ok {
+                diags.error(Diagnostic::error(
+                    file_idx,
+                    span,
+                    "Z0456",
+                    format!(
+                        "type '{}' does not implement trait '{}' required by where clause",
+                        tname, bound
+                    ),
+                ));
+            }
+        }
+    }
+}
+
+/// Create (or fetch from the `agg_spec` cache) a monomorphized aggregate
+/// specialization `Base<args..>` and return its struct/enum id. The caller
+/// must have validated that `base_id` is generic and `args` matches its
+/// arity.
+fn create_agg_spec(
+    reg: &mut Registry,
+    is_struct: bool,
+    base_name: &str,
+    base_id: u32,
+    args: Vec<Type>,
+) -> u32 {
+    let kind = if is_struct { 'S' } else { 'E' };
+    let arg_str = args
+        .iter()
+        .map(|t| t.display(reg))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let key = format!("{}:{}<{}>", kind, base_name, arg_str);
+    if let Some(&id) = reg.agg_spec.get(&key) {
+        return id;
+    }
+    let new_name = format!("{}<{}>", base_name, arg_str);
+    if is_struct {
+        let binfo = reg.structs[base_id as usize].clone();
+        let subst: HashMap<String, Type> = binfo
+            .type_params
+            .iter()
+            .cloned()
+            .zip(args.iter().cloned())
+            .collect();
+        let fields: Vec<(String, Type)> = binfo
+            .fields
+            .iter()
+            .map(|(n, t)| (n.clone(), subst_ty(t, &subst)))
+            .collect();
+        let nid = reg.structs.len() as u32;
+        reg.structs.push(StructInfo {
+            name: new_name.clone(),
+            type_params: vec![],
+            fields,
+            field_vis: binfo.field_vis.clone(),
+            module: binfo.module,
+            is_class: binfo.is_class,
+            doc: None,
+            methods: binfo.methods.clone(),
+            origin: Some(base_name.to_string()),
+            spec_args: args.clone(),
+            extends: binfo.extends,
+        });
+        reg.struct_by_name.insert(new_name, nid);
+        reg.agg_spec.insert(key, nid);
+        nid
+    } else {
+        let binfo = reg.enums[base_id as usize].clone();
+        let subst: HashMap<String, Type> = binfo
+            .type_params
+            .iter()
+            .cloned()
+            .zip(args.iter().cloned())
+            .collect();
+        let variants: Vec<VariantInfo> = binfo
+            .variants
+            .iter()
+            .map(|v| VariantInfo {
+                name: v.name.clone(),
+                fields: v.fields.iter().map(|t| subst_ty(t, &subst)).collect(),
+                named_fields: v
+                    .named_fields
+                    .iter()
+                    .map(|(n, t)| (n.clone(), subst_ty(t, &subst)))
+                    .collect(),
+                index: v.index,
+            })
+            .collect();
+        let nid = reg.enums.len() as u32;
+        reg.enums.push(EnumInfo {
+            name: new_name.clone(),
+            type_params: vec![],
+            variants,
+            module: binfo.module,
+            doc: None,
+            methods: binfo.methods.clone(),
+            origin: Some(base_name.to_string()),
+            spec_args: args.clone(),
+        });
+        reg.enum_by_name.insert(new_name, nid);
+        reg.agg_spec.insert(key, nid);
+        nid
+    }
+}
+
+/// After monomorphization substitution, rewrite aggregate specialization
+/// ids whose `spec_args` still contain type parameters (e.g. the `Pair<T>`
+/// spec inside `fn swap<T>`) to the concrete specialization (`Pair<int>`).
+/// Returns `None` when the id needs no remapping.
+fn remap_spec_id(
+    reg: &mut Registry,
+    is_struct: bool,
+    id: u32,
+    subst: &HashMap<String, Type>,
+) -> Option<u32> {
+    let (origin, args) = if is_struct {
+        let info = reg.structs.get(id as usize)?;
+        (info.origin.clone()?, info.spec_args.clone())
+    } else {
+        let info = reg.enums.get(id as usize)?;
+        (info.origin.clone()?, info.spec_args.clone())
+    };
+    if args.is_empty() {
+        return None;
+    }
+    // Remap recursively so nested specs (`Wrapper<Pair<T>>`) resolve their
+    // inner argument to the concrete specialization too.
+    let new_args: Vec<Type> = args.iter().map(|a| remap_agg_ty(a, subst, reg)).collect();
+    if new_args == args || new_args.iter().any(|t| ty_has_param(t)) {
+        return None;
+    }
+    // Locate the base decl id for create_agg_spec.
+    let base_id = if is_struct {
+        *reg.struct_by_name.get(&origin)?
+    } else {
+        *reg.enum_by_name.get(&origin)?
+    };
+    // struct_by_name may now map the spec name too — origin is the base
+    // name so this resolves to the generic decl.
+    Some(create_agg_spec(reg, is_struct, &origin, base_id, new_args))
+}
+
+/// Apply `remap_spec_id` throughout a `Type`.
+fn remap_agg_ty(ty: &Type, subst: &HashMap<String, Type>, reg: &mut Registry) -> Type {
+    match ty {
+        Type::Struct(id) => remap_spec_id(reg, true, *id, subst)
+            .map(Type::Struct)
+            .unwrap_or_else(|| ty.clone()),
+        Type::Enum(id) => remap_spec_id(reg, false, *id, subst)
+            .map(Type::Enum)
+            .unwrap_or_else(|| ty.clone()),
+        Type::Array(t) => Type::Array(Box::new(remap_agg_ty(t, subst, reg))),
+        Type::Tuple(ts) => Type::Tuple(ts.iter().map(|t| remap_agg_ty(t, subst, reg)).collect()),
+        Type::Option(t) => Type::Option(Box::new(remap_agg_ty(t, subst, reg))),
+        Type::Result(a, b) => Type::Result(
+            Box::new(remap_agg_ty(a, subst, reg)),
+            Box::new(remap_agg_ty(b, subst, reg)),
+        ),
+        Type::Ref(t) => Type::Ref(Box::new(remap_agg_ty(t, subst, reg))),
+        Type::Ptr(t) => Type::Ptr(Box::new(remap_agg_ty(t, subst, reg))),
+        Type::Fn(ps, r) => Type::Fn(
+            ps.iter().map(|t| remap_agg_ty(t, subst, reg)).collect(),
+            Box::new(remap_agg_ty(r, subst, reg)),
+        ),
+        _ => ty.clone(),
+    }
+}
+
+/// Recompute fields/variants for aggregate specializations created before
+/// the base declarations were fully populated (signature registration runs
+/// ahead of `fill_type_fields`).
+fn refill_specs(reg: &mut Registry) {
+    for i in 0..reg.structs.len() {
+        let Some(base_name) = reg.structs[i].origin.clone() else {
+            continue;
+        };
+        let args = reg.structs[i].spec_args.clone();
+        let Some(&bid) = reg.struct_by_name.get(&base_name) else {
+            continue;
+        };
+        let binfo = reg.structs[bid as usize].clone();
+        let subst: HashMap<String, Type> = binfo
+            .type_params
+            .iter()
+            .cloned()
+            .zip(args.iter().cloned())
+            .collect();
+        reg.structs[i].fields = binfo
+            .fields
+            .iter()
+            .map(|(n, t)| (n.clone(), subst_ty(t, &subst)))
+            .collect();
+        reg.structs[i].field_vis = binfo.field_vis.clone();
+        reg.structs[i].extends = binfo.extends;
+        reg.structs[i].methods = binfo.methods.clone();
+    }
+    for i in 0..reg.enums.len() {
+        let Some(base_name) = reg.enums[i].origin.clone() else {
+            continue;
+        };
+        let args = reg.enums[i].spec_args.clone();
+        let Some(&bid) = reg.enum_by_name.get(&base_name) else {
+            continue;
+        };
+        let binfo = reg.enums[bid as usize].clone();
+        let subst: HashMap<String, Type> = binfo
+            .type_params
+            .iter()
+            .cloned()
+            .zip(args.iter().cloned())
+            .collect();
+        reg.enums[i].variants = binfo
+            .variants
+            .iter()
+            .map(|v| VariantInfo {
+                name: v.name.clone(),
+                fields: v.fields.iter().map(|t| subst_ty(t, &subst)).collect(),
+                named_fields: v
+                    .named_fields
+                    .iter()
+                    .map(|(n, t)| (n.clone(), subst_ty(t, &subst)))
+                    .collect(),
+                index: v.index,
+            })
+            .collect();
+        reg.enums[i].methods = binfo.methods.clone();
+    }
+}
+
+/// Rewrite spec aggregate ids inside pattern types (`TPat::Struct/Enum`).
+fn remap_pat_agg(p: &mut TPat, subst: &HashMap<String, Type>, reg: &mut Registry) {
+    match p {
+        TPat::Tuple(ps) => ps.iter_mut().for_each(|x| remap_pat_agg(x, subst, reg)),
+        TPat::Struct { id, fields, .. } => {
+            if let Some(nid) = remap_spec_id(reg, true, *id, subst) {
+                *id = nid;
+            }
+            for (_, x) in fields {
+                remap_pat_agg(x, subst, reg);
+            }
+        }
+        TPat::Enum { id, fields, .. } => {
+            if *id != OPT_SENT && *id != RES_SENT {
+                if let Some(nid) = remap_spec_id(reg, false, *id, subst) {
+                    *id = nid;
+                }
+            }
+            for x in fields {
+                remap_pat_agg(x, subst, reg);
+            }
+        }
+        TPat::Or(ps) => ps.iter_mut().for_each(|x| remap_pat_agg(x, subst, reg)),
+        TPat::Range(lo, hi) => for _ in lo.iter_mut().chain(hi.iter_mut()) {},
+        _ => {}
+    }
+}
+
+/// After `subst_ty` has replaced type parameters in a monomorphized
+/// function, rewrite any aggregate specialization ids that still refer to
+/// parameterized specs (`Pair<T>`) to the concrete ones (`Pair<int>`).
+fn remap_agg_in_tfunc(tf: &mut TFunc, subst: &HashMap<String, Type>, reg: &mut Registry) {
+    for p in &mut tf.params {
+        p.ty = remap_agg_ty(&p.ty, subst, reg);
+    }
+    tf.ret = remap_agg_ty(&tf.ret, subst, reg);
+    for st in &mut tf.body.stmts {
+        visit_stmt_exprs_mut(st, &mut |e| {
+            e.ty = remap_agg_ty(&e.ty, subst, reg);
+            match &mut e.kind {
+                TExprKind::Cast { ty, .. } => *ty = remap_agg_ty(ty, subst, reg),
+                TExprKind::Sizeof(t) => *t = remap_agg_ty(t, subst, reg),
+                TExprKind::StructLit { id, .. } => {
+                    if let Some(nid) = remap_spec_id(reg, true, *id, subst) {
+                        *id = nid;
+                    }
+                }
+                TExprKind::EnumLit { id, .. } | TExprKind::New { id, .. } => {
+                    if *id != OPT_SENT && *id != RES_SENT {
+                        if let Some(nid) = remap_spec_id(reg, false, *id, subst) {
+                            *id = nid;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        });
+        // Patterns carry aggregate ids too.
+        remap_stmt_pats(st, subst, reg);
+    }
+}
+
+fn remap_stmt_pats(s: &mut TStmt, subst: &HashMap<String, Type>, reg: &mut Registry) {
+    match &mut s.kind {
+        TStmtKind::Match { arms, .. } => {
+            for a in arms {
+                remap_pat_agg(&mut a.pat, subst, reg);
+            }
+        }
+        TStmtKind::Let { .. } => {}
+        _ => {}
+    }
+    // MatchExpr arms inside expressions.
+    visit_stmt_exprs_mut(s, &mut |e| {
+        if let TExprKind::MatchExpr { arms, .. } = &mut e.kind {
+            for a in arms {
+                remap_pat_agg(&mut a.pat, subst, reg);
+            }
+        }
+    });
+}
+
+/// Inclusive value range for fixed-width integer types. `u128` literals
+/// are stored as `i128`, so its upper bound is `i128::MAX`.
+fn int_range(ty: &Type) -> Option<(i128, i128)> {
+    Some(match ty {
+        Type::I8 => (i8::MIN as i128, i8::MAX as i128),
+        Type::I16 => (i16::MIN as i128, i16::MAX as i128),
+        Type::I32 => (i32::MIN as i128, i32::MAX as i128),
+        Type::I64 => (i64::MIN as i128, i64::MAX as i128),
+        Type::I128 => (i128::MIN, i128::MAX),
+        Type::U8 => (0, u8::MAX as i128),
+        Type::U16 => (0, u16::MAX as i128),
+        Type::U32 => (0, u32::MAX as i128),
+        Type::U64 => (0, u64::MAX as i128),
+        Type::U128 => (0, i128::MAX),
+        _ => return None,
+    })
+}
+
+fn int_ty_name(ty: &Type) -> &'static str {
+    match ty {
+        Type::I8 => "i8",
+        Type::I16 => "i16",
+        Type::I32 => "i32",
+        Type::I64 => "i64",
+        Type::I128 => "i128",
+        Type::U8 => "u8",
+        Type::U16 => "u16",
+        Type::U32 => "u32",
+        Type::U64 => "u64",
+        Type::U128 => "u128",
+        _ => "int",
+    }
+}
+
+/// Emit Z0459 when `value` does not fit `target`'s fixed-width range.
+/// No-op for non-fixed-width targets (`int`, `float`, aggregates, ...).
+fn check_int_literal_value(
+    diags: &mut Diagnostics,
+    file_idx: usize,
+    span: Span,
+    value: i128,
+    target: &Type,
+) {
+    let Some((lo, hi)) = int_range(target) else {
+        return;
+    };
+    if value < lo || value > hi {
+        diags.error(Diagnostic::error(
+            file_idx,
+            span,
+            "Z0459",
+            format!(
+                "integer literal {} out of range for {}",
+                value,
+                int_ty_name(target)
+            ),
+        ));
+    }
+}
+
 fn expr_name(e: &Expr) -> String {
     match &e.kind {
         ExprKind::Ident(s) => s.clone(),
@@ -3677,9 +4721,9 @@ fn expr_name(e: &Expr) -> String {
 fn builtin_name(name: &str) -> Option<String> {
     match name {
         "print" | "println" | "eprint" | "eprintln" | "input" | "read_line" | "exit" | "panic"
-        | "assert" | "assert_eq" | "len" | "type_name" | "spawn" | "sleep" | "join" => {
-            Some(name.to_string())
-        }
+        | "assert" | "assert_eq" | "len" | "type_name" | "spawn" | "sleep" | "join" | "chan"
+        | "send" | "recv" | "try_recv" | "close" | "mutex" | "acquire" | "release"
+        | "try_acquire" => Some(name.to_string()),
         _ => None,
     }
 }
@@ -3886,29 +4930,51 @@ fn subst_ty(ty: &Type, map: &HashMap<String, Type>) -> Type {
 
 /// Unify a generic parameter type `pat` with a concrete argument type
 /// `act`, recording bindings for `Type::Param` names.
-fn unify_param(pat: &Type, act: &Type, map: &mut HashMap<String, Type>) {
+fn unify_param(pat: &Type, act: &Type, map: &mut HashMap<String, Type>, reg: &Registry) {
     match (pat, act) {
         (Type::Param(n), t) => {
             map.entry(n.clone()).or_insert_with(|| t.clone());
         }
-        (Type::Array(a), Type::Array(b)) => unify_param(a, b, map),
-        (Type::Option(a), Type::Option(b)) => unify_param(a, b, map),
+        (Type::Array(a), Type::Array(b)) => unify_param(a, b, map, reg),
+        (Type::Option(a), Type::Option(b)) => unify_param(a, b, map, reg),
         (Type::Result(a1, b1), Type::Result(a2, b2)) => {
-            unify_param(a1, a2, map);
-            unify_param(b1, b2, map);
+            unify_param(a1, a2, map, reg);
+            unify_param(b1, b2, map, reg);
         }
         (Type::Tuple(xs), Type::Tuple(ys)) => {
             for (x, y) in xs.iter().zip(ys.iter()) {
-                unify_param(x, y, map);
+                unify_param(x, y, map, reg);
             }
         }
         (Type::Fn(p1, r1), Type::Fn(p2, r2)) => {
             for (x, y) in p1.iter().zip(p2.iter()) {
-                unify_param(x, y, map);
+                unify_param(x, y, map, reg);
             }
-            unify_param(r1, r2, map);
+            unify_param(r1, r2, map, reg);
         }
-        (Type::Ref(a), Type::Ref(b)) | (Type::Ptr(a), Type::Ptr(b)) => unify_param(a, b, map),
+        (Type::Ref(a), Type::Ref(b)) | (Type::Ptr(a), Type::Ptr(b)) => unify_param(a, b, map, reg),
+        // Specializations of the same generic base unify argument-wise:
+        // `Pair<T>` against `Pair<int>` binds `T = int`.
+        (Type::Struct(a), Type::Struct(b)) => {
+            if let (Some(xi), Some(yi)) =
+                (reg.structs.get(*a as usize), reg.structs.get(*b as usize))
+            {
+                if xi.origin.is_some() && xi.origin == yi.origin {
+                    for (x, y) in xi.spec_args.iter().zip(yi.spec_args.iter()) {
+                        unify_param(x, y, map, reg);
+                    }
+                }
+            }
+        }
+        (Type::Enum(a), Type::Enum(b)) => {
+            if let (Some(xi), Some(yi)) = (reg.enums.get(*a as usize), reg.enums.get(*b as usize)) {
+                if xi.origin.is_some() && xi.origin == yi.origin {
+                    for (x, y) in xi.spec_args.iter().zip(yi.spec_args.iter()) {
+                        unify_param(x, y, map, reg);
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -4330,6 +5396,14 @@ pub fn monomorphize(prog: &mut TProgram) {
         }
         let loc = queue[qi];
         qi += 1;
+        let caller_file = match loc {
+            FuncLoc::Mod(mi, _) => prog.modules[mi].file_idx,
+            FuncLoc::Syn(i) => prog
+                .synthetic_funcs
+                .get(i)
+                .map(|f| prog.modules[f.module].file_idx)
+                .unwrap_or(0),
+        };
         // Skip functions that are themselves still generic — their bodies
         // are unreachable after instantiation anyway.
         let is_generic = prog_func_at(prog, loc)
@@ -4393,14 +5467,14 @@ pub fn monomorphize(prog: &mut TProgram) {
                 let mut map: HashMap<String, Type> = HashMap::new();
                 if let Some(rt) = &recv_ty {
                     if let Some(pt) = sig.params.first() {
-                        unify_param(&pt.1, rt, &mut map);
+                        unify_param(&pt.1, rt, &mut map, &prog.registry);
                     }
                     for (p, a) in sig.params.iter().skip(1).zip(arg_tys.iter()) {
-                        unify_param(&p.1, a, &mut map);
+                        unify_param(&p.1, a, &mut map, &prog.registry);
                     }
                 } else {
                     for (p, a) in sig.params.iter().zip(arg_tys.iter()) {
-                        unify_param(&p.1, a, &mut map);
+                        unify_param(&p.1, a, &mut map, &prog.registry);
                     }
                 }
                 let tys: Vec<Type> = sig
@@ -4417,6 +5491,12 @@ pub fn monomorphize(prog: &mut TProgram) {
                     .map(|t| t.display(&prog.registry))
                     .collect::<Vec<_>>()
                     .join(",");
+                let call_subst: HashMap<String, Type> = sig
+                    .type_params
+                    .iter()
+                    .cloned()
+                    .zip(tys.iter().cloned())
+                    .collect();
                 let key = (sig_idx, tys_key.clone());
                 let new_si = match instances.get(&key) {
                     Some(&si) => si,
@@ -4432,6 +5512,16 @@ pub fn monomorphize(prog: &mut TProgram) {
                             .cloned()
                             .zip(tys.iter().cloned())
                             .collect();
+                        // Enforce `where` clause trait bounds on the
+                        // concrete type arguments.
+                        check_where_clause(
+                            &sig,
+                            &subst,
+                            &prog.registry,
+                            &mut prog.diags,
+                            caller_file,
+                            e.span,
+                        );
                         let mangled = format!("{}<{}>", sig.name, tys_key);
                         let mut new_sig = sig.clone();
                         new_sig.name = mangled.clone();
@@ -4442,6 +5532,13 @@ pub fn monomorphize(prog: &mut TProgram) {
                             .map(|(n, t)| (n.clone(), subst_ty(t, &subst)))
                             .collect();
                         new_sig.ret = subst_ty(&new_sig.ret, &subst);
+                        // Rewrite aggregate specialization ids that still
+                        // carry type parameters (`Pair<T>`) to the concrete
+                        // specialization (`Pair<int>`).
+                        for (_, t) in &mut new_sig.params {
+                            *t = remap_agg_ty(t, &subst, &mut prog.registry);
+                        }
+                        new_sig.ret = remap_agg_ty(&new_sig.ret, &subst, &mut prog.registry);
                         let new_si = prog.registry.funcs.len();
                         prog.registry.funcs.push(new_sig);
                         let mut ntf = base;
@@ -4463,6 +5560,7 @@ pub fn monomorphize(prog: &mut TProgram) {
                                 resolve_dyn_call(x, &prog.registry);
                             });
                         }
+                        remap_agg_in_tfunc(&mut ntf, &subst, &mut prog.registry);
                         prog.synthetic_funcs.push(ntf);
                         if std::env::var("ZDEBUG_MONO").is_ok() {
                             eprintln!("[mono] instantiated {} as sig {}", mangled, new_si);
@@ -4483,9 +5581,15 @@ pub fn monomorphize(prog: &mut TProgram) {
                             *f = Some(new_si);
                         }
                     }
-                    TExprKind::MethodCall { func_sig, .. } => *func_sig = new_si,
+                    TExprKind::MethodCall { recv, func_sig, .. } => {
+                        *func_sig = new_si;
+                        recv.ty = remap_agg_ty(&recv.ty, &call_subst, &mut prog.registry);
+                    }
                     _ => {}
                 }
+                // The call's own type may reference a parameterized
+                // aggregate spec (e.g. `Pair<T>` as the return type).
+                e.ty = remap_agg_ty(&e.ty, &call_subst, &mut prog.registry);
             });
         }
         // Put the function back.

@@ -1077,6 +1077,77 @@ impl<'a> Gen<'a> {
                 );
                 format!("%v{}", r)
             }
+            "chan" => {
+                // chan(cap) — cap <= 0 means unbounded
+                let cap = args
+                    .first()
+                    .map(|a| {
+                        let p = self.fresh();
+                        let _ = writeln!(self.out, "  %v{} = extractvalue {} {}, 1", p, ZVAL, a);
+                        format!("%v{}", p)
+                    })
+                    .unwrap_or_else(|| "0".to_string());
+                let r = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = call {} @zrt_chan_new(i64 {})",
+                    r, ZVAL, cap
+                );
+                format!("%v{}", r)
+            }
+            "send" | "recv" | "try_recv" | "close" => {
+                let ch = args.first().cloned().unwrap_or_else(|| self.zero_zval());
+                let fname = match base {
+                    "send" => "zrt_chan_send",
+                    "recv" => "zrt_chan_recv",
+                    "try_recv" => "zrt_chan_try_recv",
+                    _ => "zrt_chan_close",
+                };
+                if base == "send" {
+                    let v = args.get(1).cloned().unwrap_or_else(|| self.zero_zval());
+                    let _ = writeln!(
+                        self.out,
+                        "  call void @{}({} {}, {} {})",
+                        fname, ZVAL, ch, ZVAL, v
+                    );
+                } else if base == "close" {
+                    let _ = writeln!(self.out, "  call void @{}({} {})", fname, ZVAL, ch);
+                } else {
+                    let r = self.fresh();
+                    let _ = writeln!(
+                        self.out,
+                        "  %v{} = call {} @{}({} {})",
+                        r, ZVAL, fname, ZVAL, ch
+                    );
+                    return format!("%v{}", r);
+                }
+                self.zero_zval()
+            }
+            "mutex" => {
+                let r = self.fresh();
+                let _ = writeln!(self.out, "  %v{} = call {} @zrt_mutex_new()", r, ZVAL);
+                format!("%v{}", r)
+            }
+            "acquire" | "release" => {
+                let m = args.first().cloned().unwrap_or_else(|| self.zero_zval());
+                let fname = if base == "acquire" {
+                    "zrt_mutex_acquire"
+                } else {
+                    "zrt_mutex_release"
+                };
+                let _ = writeln!(self.out, "  call void @{}({} {})", fname, ZVAL, m);
+                self.zero_zval()
+            }
+            "try_acquire" => {
+                let m = args.first().cloned().unwrap_or_else(|| self.zero_zval());
+                let n = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = call i64 @zrt_mutex_try_acquire({} {})",
+                    n, ZVAL, m
+                );
+                self.zval_const(tag::BOOL, &format!("i64 %v{}", n))
+            }
             _ => {
                 let _ = argc;
                 self.zero_zval()
@@ -1908,6 +1979,7 @@ impl<'a> Gen<'a> {
             TStmtKind::Loop { body } => {
                 let start = self.label();
                 let end = self.label();
+                let _ = writeln!(self.out, "  br label %{}", start);
                 let _ = writeln!(self.out, "{}:", start);
                 self.break_lbl.push(Some(end.clone()));
                 self.cont_lbl.push(Some(start.clone()));
@@ -2437,6 +2509,15 @@ declare %zval @zrt_dyn_method(%zval, %zval, ptr, i64)
 declare %zval @zrt_spawn(%zval)
 declare %zval @zrt_join(%zval)
 declare void @zrt_sleep(i64)
+declare %zval @zrt_chan_new(i64)
+declare void @zrt_chan_send(%zval, %zval)
+declare %zval @zrt_chan_recv(%zval)
+declare %zval @zrt_chan_try_recv(%zval)
+declare void @zrt_chan_close(%zval)
+declare %zval @zrt_mutex_new()
+declare void @zrt_mutex_acquire(%zval)
+declare void @zrt_mutex_release(%zval)
+declare i64 @zrt_mutex_try_acquire(%zval)
 declare %zval @zrt_struct_new(i64, i64)
 declare %zval @zrt_enum_new(i64, i64, i64)
 declare %zval @zrt_tuple_new(i64)

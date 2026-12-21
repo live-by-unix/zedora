@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Diagnostics Index — Zedora Docs</title>
-<meta name="description" content="Every Zedora diagnostic code: Z0101–Z0509 lexical, parse, module, semantic, trait, and ownership/lint diagnostics with explanations and fixes.">
+<meta name="description" content="Every Zedora diagnostic code: Z0101–Z0509 lexical, parse, module, semantic, trait, generics, class, integer-width, and ownership/lint diagnostics with explanations and fixes.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Diagnostics Index — Zedora Docs">
 <meta property="og:description" content="Complete error-code database for the Zedora compiler.">
@@ -90,6 +90,11 @@ var DIAGS = [
 ["Z0452","Traits","Wrong parameter count","An impl method's parameter count doesn't match the trait signature (receiver excluded)."],
 ["Z0453","Traits","Parameter type mismatch","An impl method's parameter type doesn't match the trait signature at the given position."],
 ["Z0454","Traits","Return type mismatch","An impl method's return type doesn't match the trait signature."],
+["Z0455","Generics","Wrong type-argument count","A generic struct/enum specialization supplies the wrong number of type arguments (e.g. <code>Pair&lt;int, int&gt;</code> for <code>Pair&lt;T&gt;</code>)."],
+["Z0456","Generics","Where-clause bound unsatisfied","A concrete type argument doesn't implement a trait required by a <code>where</code> clause at instantiation."],
+["Z0457","Classes","Invalid extends clause","The <code>extends</code> parent is unknown, the type itself, generic, or written with type arguments. Use a plain non-generic type name."],
+["Z0458","Classes","Inheritance cycle","A class extends itself directly or through a cycle in the <code>extends</code> chain."],
+["Z0459","Types","Integer literal out of range","An integer literal doesn't fit its annotated or suffixed type (e.g. <code>200u8</code>, <code>-1u32</code>, <code>128i8</code>)."],
 ["Z0501","Lint","Unused variable","A <code>let</code>/<code>var</code> binding is never read (warning, <code>zedora lint</code> only). Remove it or prefix with <code>_</code>."],
 ["Z0502","Lint","Unneeded mut","A <code>var</code> binding is never reassigned (warning, <code>zedora lint</code> only). Use <code>let</code> instead."],
 ["Z0503","Ownership","Use of moved value","Reserved — move semantics are not enforced; listed for completeness."],

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Builtin Functions — Zedora Docs</title>
-<meta name="description" content="Zedora builtin functions: print, println, eprint, eprintln, input, read_line, exit, panic, assert, assert_eq, len, type_name/typeof, spawn, join, sleep.">
+<meta name="description" content="Zedora builtin functions: print, println, eprint, eprintln, input, read_line, exit, panic, assert, assert_eq, len, type_name/typeof, spawn, join, sleep, chan/send/recv/try_recv/close, mutex/acquire/release/try_acquire.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Builtin Functions — Zedora Docs">
 <meta property="og:description" content="Every builtin function in Zedora.">
@@ -58,6 +58,15 @@ let line = input()        // blocks for stdin</code></pre>
   <tr><td><code>spawn</code></td><td><code>spawn(f) -&gt; handle</code></td><td>Run function value <code>f</code> as a task; native builds use pthreads, the interpreter runs it eagerly</td></tr>
   <tr><td><code>join</code></td><td><code>join(h) -&gt; T</code></td><td>Wait for task <code>h</code> and return its result</td></tr>
   <tr><td><code>sleep</code></td><td><code>sleep(ms)</code></td><td>Sleep for <code>ms</code> milliseconds</td></tr>
+  <tr><td><code>chan</code></td><td><code>chan(cap) -&gt; channel</code></td><td>Create a bounded channel (<code>cap &lt;= 0</code> = unbounded)</td></tr>
+  <tr><td><code>send</code></td><td><code>send(ch, v)</code></td><td>Enqueue <code>v</code>; blocks while full</td></tr>
+  <tr><td><code>recv</code></td><td><code>recv(ch) -&gt; T</code></td><td>Dequeue; blocks until a value or close (returns <code>null</code>)</td></tr>
+  <tr><td><code>try_recv</code></td><td><code>try_recv(ch) -&gt; T</code></td><td>Non-blocking dequeue; <code>null</code> when empty</td></tr>
+  <tr><td><code>close</code></td><td><code>close(ch)</code></td><td>Close the channel; receivers drain then get <code>null</code></td></tr>
+  <tr><td><code>mutex</code></td><td><code>mutex() -&gt; mutex</code></td><td>Create an unlocked mutex</td></tr>
+  <tr><td><code>acquire</code></td><td><code>acquire(m)</code></td><td>Lock <code>m</code>, blocking until free</td></tr>
+  <tr><td><code>release</code></td><td><code>release(m)</code></td><td>Unlock <code>m</code></td></tr>
+  <tr><td><code>try_acquire</code></td><td><code>try_acquire(m) -&gt; bool</code></td><td>Lock if free; returns success</td></tr>
 </table>
 <p>See <a href="../language/concurrency.html">Concurrency</a> for semantics and backend differences.</p>
 

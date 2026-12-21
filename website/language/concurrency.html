@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Concurrency — Zedora Docs</title>
-<meta name="description" content="Concurrency in Zedora: async/await with eager run-to-completion semantics, spawn/join/sleep task primitives, pthreads natively vs eager execution in the interpreter.">
+<meta name="description" content="Concurrency in Zedora: async/await with eager run-to-completion semantics, spawn/join/sleep tasks, channels and mutexes — pthreads natively vs eager execution in the interpreter.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Concurrency — Zedora Docs">
-<meta property="og:description" content="Async, await, spawn/join/sleep, and concurrency support in Zedora.">
+<meta property="og:description" content="Async, await, spawn/join/sleep, channels, mutexes, and concurrency support in Zedora.">
 <meta property="og:type" content="website">
 <link rel="stylesheet" href="../assets/css/style.css">
 <link rel="icon" href="../assets/images/logo.svg" type="image/svg+xml">
@@ -15,7 +15,7 @@
 <body>
 <main id="zd-content"><article>
 <h1>Concurrency</h1>
-<p class="page-desc">Zedora has <code>async</code>/<code>await</code> syntax and basic task primitives: <code>spawn</code>, <code>join</code>, and <code>sleep</code>. There are no channels, actors, or locks yet.</p>
+<p class="page-desc">Zedora has <code>async</code>/<code>await</code> syntax, task primitives (<code>spawn</code>, <code>join</code>, <code>sleep</code>), bounded channels, and mutexes. There are no actors or atomics yet.</p>
 
 <h2 id="status">Current status</h2>
 <table>
@@ -24,8 +24,10 @@
   <tr><td><code>await</code> expressions</td><td>Implemented — postfix <code>expr.await</code> yields the value</td></tr>
   <tr><td><code>spawn</code> / <code>join</code></td><td>Implemented — task handle; native builds use real pthreads</td></tr>
   <tr><td><code>sleep(ms)</code></td><td>Implemented — sleeps the current thread/task</td></tr>
-  <tr><td>Channels / actors</td><td>Not implemented</td></tr>
-  <tr><td>Atomics / locks</td><td>Not implemented (<code>lock</code> is a reserved keyword only)</td></tr>
+  <tr><td>Channels</td><td>Implemented — bounded queues with blocking send/recv (<code>chan</code>, <code>send</code>, <code>recv</code>, <code>try_recv</code>, <code>close</code>)</td></tr>
+  <tr><td>Mutexes</td><td>Implemented — <code>mutex</code>, <code>acquire</code>, <code>release</code>, <code>try_acquire</code></td></tr>
+  <tr><td>Actors</td><td>Not implemented</td></tr>
+  <tr><td>Atomics / CAS</td><td>Not implemented (mutexes cover mutual exclusion)</td></tr>
   <tr><td>SIMD / vector types</td><td>Not implemented</td></tr>
 </table>
 
@@ -67,7 +69,59 @@ func main() {
   <li><strong>Native builds</strong> (<code>zedora build</code>/<code>run</code>): <code>spawn</code> creates a real OS thread via pthreads (<code>zrt_spawn</code>/<code>zrt_join</code>/<code>zrt_sleep</code> in <code>runtime/zrt.c</code>). Spawned functions run concurrently.</li>
   <li><strong>Interpreter</strong> (<code>zedora check</code>/<code>test</code>): values are reference-counted tree nodes that can't cross threads, so spawned tasks execute <em>eagerly</em> — <code>spawn</code> runs the function immediately and <code>join</code> returns its already-computed result.</li>
 </ul>
-<p><strong>Thread-safety caveat:</strong> native spawned threads share the ZVal runtime but there are no locks, atomics, or ownership rules protecting shared mutable state. Passing the same mutable structure to concurrent tasks is a data race — give each task its own data.</p>
+<p><strong>Thread-safety caveat:</strong> native spawned threads share the ZVal runtime. Use channels or mutexes to share data between tasks — unsynchronized access to the same mutable structure is a data race.</p>
+
+<h2 id="channels">Channels</h2>
+<p>Channels are bounded FIFO queues for passing values between tasks:</p>
+<pre><code>func main() {
+    let ch = chan(4)              // capacity 4; chan(0) = unbounded
+    let prod = spawn(|| {
+        for i in 0..10 {
+            send(ch, i)          // blocks when the channel is full
+        }
+        close(ch)
+    })
+    let mut sum = 0
+    loop {
+        let v = recv(ch)          // blocks until a value or close -&gt; null
+        if (v == null) { break }
+        sum = sum + v
+    }
+    join(prod)
+    assert_eq(sum, 45)
+}</code></pre>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Behavior</th></tr>
+  <tr><td><code>chan</code></td><td><code>chan(cap) -&gt; channel</code></td><td>Creates a channel with capacity <code>cap</code>; <code>cap &lt;= 0</code> is unbounded</td></tr>
+  <tr><td><code>send</code></td><td><code>send(ch, v)</code></td><td>Enqueues <code>v</code>; blocks while the channel is full</td></tr>
+  <tr><td><code>recv</code></td><td><code>recv(ch) -&gt; T</code></td><td>Dequeues a value; blocks until one arrives or the channel closes (then returns <code>null</code>)</td></tr>
+  <tr><td><code>try_recv</code></td><td><code>try_recv(ch) -&gt; T</code></td><td>Non-blocking dequeue; returns <code>null</code> when empty</td></tr>
+  <tr><td><code>close</code></td><td><code>close(ch)</code></td><td>Closes the channel; pending <code>recv</code> calls drain remaining values then return <code>null</code></td></tr>
+</table>
+
+<h2 id="mutexes">Mutexes</h2>
+<p>Mutexes provide mutual exclusion for shared state that isn't naturally expressed as message passing:</p>
+<pre><code>let m = mutex()
+var counter = 0
+
+let worker = spawn(|| {
+    acquire(m)              // blocks until the lock is free
+    counter = counter + 1
+    release(m)
+})
+join(worker)
+
+acquire(m)
+assert_eq(try_acquire(m), false)   // already held -> false
+release(m)</code></pre>
+<table>
+  <tr><th>Function</th><th>Signature</th><th>Behavior</th></tr>
+  <tr><td><code>mutex</code></td><td><code>mutex() -&gt; mutex</code></td><td>Creates an unlocked mutex</td></tr>
+  <tr><td><code>acquire</code></td><td><code>acquire(m)</code></td><td>Locks <code>m</code>, blocking until available</td></tr>
+  <tr><td><code>release</code></td><td><code>release(m)</code></td><td>Unlocks <code>m</code></td></tr>
+  <tr><td><code>try_acquire</code></td><td><code>try_acquire(m) -&gt; bool</code></td><td>Locks <code>m</code> if free; returns whether it succeeded</td></tr>
+</table>
+<p><strong>Backend differences for channels/mutexes:</strong> native builds use real pthread mutexes and condition variables (<code>zrt_chan_*</code>/<code>zrt_lock_*</code> in <code>runtime/zrt.c</code>), so <code>send</code>/<code>recv</code>/<code>acquire</code> genuinely block. The interpreter uses an eager queue — sends never block and a closed channel's <code>recv</code> drains then returns <code>null</code> — so channel logic is testable under <code>zedora test</code>.</p>
 
 <h2 id="workarounds">What works today</h2>
 <ul>
@@ -77,7 +131,7 @@ func main() {
 </ul>
 
 <h2 id="roadmap">Roadmap</h2>
-<p>A real async scheduler, channels, and synchronization primitives are still in progress — see <a href="https://github.com/live-by-unix/zedora/blob/main/DEVELOPMENT_STATUS.md">DEVELOPMENT_STATUS.md</a>.</p>
+<p>A real async scheduler (task suspension instead of eager evaluation), actors, and atomic operations are still in progress — see <a href="https://github.com/live-by-unix/zedora/blob/main/DEVELOPMENT_STATUS.md">DEVELOPMENT_STATUS.md</a>.</p>
 </article></main>
 <script src="../assets/js/search-index.js"></script>
 <script src="../assets/js/highlight.js"></script>

@@ -37,8 +37,8 @@ func answer() -&gt; int { return 42 }</code></pre>
 <p>The lexer recognizes a large keyword set. Many are reserved for future use; the table below groups them by current support. The full list is on the <a href="../reference/keywords.html">Keywords reference</a> page.</p>
 <table>
   <tr><th>Group</th><th>Keywords</th></tr>
-  <tr><td>Core (implemented)</td><td><code>import as func fn let var const if else while for in return break continue struct enum impl class trait interface match type where true false null pub priv static new self this me mut ref defer typeof is isnot async await</code></td></tr>
-  <tr><td>Parsed/reserved</td><td><code>unsafe extern move try catch throw sizeof alignof not and andalso or orelse extends final override virtual abstract namespace region using module select case default loop do switch goto get set yield from with lock fixed checked unchecked operator partial record init del global on mod xor imp like base until</code></td></tr>
+  <tr><td>Core (implemented)</td><td><code>import as func fn let var const if else while for in return break continue struct enum impl class extends trait interface match type where true false null pub priv static new self this me mut ref defer typeof is isnot async await</code></td></tr>
+  <tr><td>Parsed/reserved</td><td><code>unsafe extern move try catch throw sizeof alignof not and andalso or orelse final override virtual abstract namespace region using module select case default loop do switch goto get set yield from with lock fixed checked unchecked operator partial record init del global on mod xor imp like base until</code></td></tr>
   <tr><td>Aliases</td><td><code>fn</code> → <code>func</code>, <code>public</code> → <code>pub</code>, <code>private</code> → <code>priv</code>, <code>and</code>/<code>andalso</code> → <code>&amp;&amp;</code>, <code>or</code>/<code>orelse</code> → <code>||</code>, <code>isnot</code> → <code>!=</code>-style test, <code>me</code>/<code>this</code> → <code>self</code>-family</td></tr>
 </table>
 

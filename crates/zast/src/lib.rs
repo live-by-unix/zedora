@@ -83,6 +83,8 @@ pub struct StructDef {
     pub type_params: Vec<String>,
     pub fields: Vec<Field>,
     pub is_class: bool,
+    /// `extends Parent` — single non-generic parent type.
+    pub extends: Option<TypeRef>,
     pub where_clause: Vec<WherePred>,
 }
 
@@ -226,10 +228,15 @@ pub enum Pattern {
     Tuple(Vec<Pattern>),
     Struct {
         name: String,
+        /// `Pair<int> { .. }` — concrete type arguments for generic
+        /// aggregates (empty for ordinary patterns).
+        type_args: Vec<TypeRef>,
         fields: Vec<(String, Pattern)>,
     },
     Enum {
         name: String,
+        /// `Opt<int>::Some(x)` — concrete type arguments.
+        type_args: Vec<TypeRef>,
         variant: String,
         fields: Vec<Pattern>,
     },
@@ -312,6 +319,8 @@ pub enum ExprKind {
     },
     EnumLit {
         name: String,
+        /// Explicit type arguments for generic enums (`Opt<int>::Some(x)`).
+        type_args: Vec<TypeRef>,
         variant: String,
         args: Vec<Expr>,
     },

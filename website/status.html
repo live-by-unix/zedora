@@ -27,29 +27,29 @@
   <li>String interpolation <code>"{expr}"</code>, deep structural equality</li>
   <li><code>Option</code>/<code>Result</code>, <code>?</code> propagation, unwrap helpers</li>
   <li>Modules &amp; imports including <code>std.math</code>/<code>std.string</code>/<code>std.convert</code></li>
-  <li>Generics monomorphization with call-site type inference (nested generics, generic methods)</li>
-  <li>Traits: <code>impl Trait for Type</code> validation (Z0450–Z0454) + static dispatch through generics</li>
+  <li>Generics monomorphization with call-site type inference (nested generics, generic methods, generic structs/enums)</li>
+  <li>Traits: <code>impl Trait for Type</code> validation (Z0450–Z0454) + static dispatch through generics; <code>where</code> clause enforcement (Z0456)</li>
+  <li>Classes: <code>new Type(args)</code> constructors + single <code>extends</code> inheritance</li>
   <li>Ownership/borrow checking: definite assignment, immutable bindings, borrow conflicts</li>
   <li><code>async</code>/<code>await</code> (eager run-to-completion); <code>spawn</code>/<code>join</code>/<code>sleep</code> — pthreads natively, eager in the VM</li>
+  <li>Channels (<code>chan</code>/<code>send</code>/<code>recv</code>/<code>try_recv</code>/<code>close</code>) and mutexes (<code>mutex</code>/<code>acquire</code>/<code>release</code>/<code>try_acquire</code>) — pthread sync natively, eager queues in the VM</li>
+  <li>Integer width range checking for literals (Z0459)</li>
   <li><code>zedora lint</code> (Z0501/Z0502 warnings) and <code>zedora doc</code> subcommands</li>
   <li>Toolchain: <code>zpm</code>, <code>zdoc</code>, <code>zedora-lsp</code>, VS Code + Zed extensions</li>
 </ul>
 
 <h2 id="partial">Partially implemented</h2>
 <ul>
-  <li><strong>Classes</strong> — parse as structs; no constructors/inheritance/virtuals</li>
   <li><strong>References/pointers</strong> — <code>&amp;T</code> types as <code>Ref</code> with auto-deref and borrow tracking; <code>ref</code>/<code>mut</code> params parse; limited backend support; no move semantics or lifetimes</li>
-  <li><strong>Generic aggregates</strong> — <code>struct Pair&lt;T&gt;</code> parses but fields aren't monomorphized</li>
-  <li><strong>Integer widths</strong> — <code>i8..i128</code>/<code>u8..u128</code> accepted; runtime arithmetic is i64</li>
+  <li><strong>Integer widths</strong> — literals are range-checked per width; runtime arithmetic normalizes to i64</li>
 </ul>
 
 <h2 id="not-yet">Not implemented</h2>
 <ul>
   <li>Trait objects / <code>dyn Trait</code> for user methods (static dispatch only)</li>
   <li>Async scheduler — <code>await</code> is eager; no real task suspension</li>
-  <li>Channels, actors, atomics/locks, SIMD</li>
+  <li>Actors, atomics/CAS, SIMD</li>
   <li>Inter-procedural borrow checking, move semantics, lifetimes</li>
-  <li><code>where</code> clause constraint enforcement</li>
 </ul>
 
 <h2 id="known-issues">Known issues</h2>

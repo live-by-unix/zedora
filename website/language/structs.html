@@ -26,7 +26,7 @@
   <li>Fields are <code>name: type</code> pairs separated by commas (semicolons also accepted).</li>
   <li>Field types are required — <code>name: type</code>; omitting the type is a parse error.</li>
   <li><code>pub</code>/<code>priv</code> before a field sets visibility (parsed; enforcement is limited today — everything is reachable).</li>
-  <li><code>class Name { ... }</code> parses into the same representation with an <code>is_class</code> flag; there are no constructors, inheritance, or virtual methods — see <a href="generics-traits.html">Generics, Traits &amp; Classes</a>.</li>
+  <li><code>class Name { ... }</code> shares the struct representation and adds <code>extends Parent</code> single inheritance plus positional construction via <code>new Name(a, b)</code> — see <a href="generics-traits.html">Generics, Traits &amp; Classes</a>.</li>
 </ul>
 
 <h2 id="literal">Constructing values</h2>

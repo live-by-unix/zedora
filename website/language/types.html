@@ -24,7 +24,7 @@
   <tr><td><code>char</code></td><td><code>'a'</code></td><td>32-bit code point</td><td>Methods: <code>to_upper</code>, <code>is_digit</code>, …</td></tr>
   <tr><td><code>string</code></td><td><code>"text"</code></td><td>UTF-8 heap string</td><td>Interpolation, slicing, methods</td></tr>
   <tr><td><code>int</code></td><td><code>42</code></td><td>i64</td><td>Default integer type</td></tr>
-  <tr><td><code>i8</code>–<code>i128</code></td><td><code>5i8</code></td><td>i64</td><td>Parsed and annotated; arithmetic is i64</td></tr>
+  <tr><td><code>i8</code>–<code>i128</code></td><td><code>5i8</code></td><td>i64</td><td>Literals range-checked (Z0459); arithmetic normalizes to i64</td></tr>
   <tr><td><code>u8</code>–<code>u128</code></td><td><code>5u32</code></td><td>i64</td><td>Same caveat as signed widths</td></tr>
   <tr><td><code>float</code></td><td><code>1.5f32</code></td><td>f64</td><td>32-bit float suffix accepted</td></tr>
   <tr><td><code>double</code></td><td><code>1.5</code></td><td>f64</td><td>Default floating-point type</td></tr>
@@ -44,9 +44,9 @@
   <tr><td>Option</td><td><code>T?</code> or <code>Option&lt;T&gt;</code></td><td><code>let x: int? = Some(3)</code></td></tr>
   <tr><td>Result</td><td><code>Result&lt;T, E&gt;</code></td><td><code>func f() -&gt; Result&lt;int, string&gt;</code></td></tr>
   <tr><td>Function</td><td><code>fn(A, B) -&gt; R</code></td><td><code>let f: fn(int) -&gt; int = |x| x * 2</code></td></tr>
-  <tr><td>Struct</td><td>user-defined</td><td><code>Point { x: int, y: int }</code></td></tr>
-  <tr><td>Enum</td><td>user-defined</td><td><code>enum Shape { Circle(int) }</code></td></tr>
-  <tr><td>Reference</td><td><code>&amp;T</code></td><td>Parsed; limited backend support</td></tr>
+  <tr><td>Struct</td><td>user-defined</td><td><code>Point { x: int, y: int }</code>; generics specialize per use (<code>Pair&lt;int&gt;</code>)</td></tr>
+  <tr><td>Enum</td><td>user-defined</td><td><code>enum Shape { Circle(int) }</code>; generics specialize per use</td></tr>
+  <tr><td>Reference</td><td><code>&amp;T</code></td><td>Typed references with auto-deref member access; no move semantics</td></tr>
 </table>
 
 <h2 id="annotations">Type annotations and inference</h2>

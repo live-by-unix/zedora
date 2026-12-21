@@ -1,0 +1,39 @@
+// Channels and mutexes. The interpreter executes spawned tasks eagerly
+// and the native backend uses real pthreads — this test is written so
+// both semantics produce the same result (bounded capacity exceeds the
+// number of in-flight messages).
+func main() {
+    let ch = chan(8)
+    let prod = spawn(|| {
+        for i in 0..5 {
+            send(ch, i)
+        }
+        close(ch)
+    })
+    let cons = spawn(|| {
+        let mut s = 0
+        loop {
+            let v = recv(ch)
+            if (v == null) { break }
+            s = s + v
+        }
+        s
+    })
+    assert_eq(join(cons), 10)
+    join(prod)
+
+    // unbounded channel + try_recv on empty -> null
+    let ch2 = chan(0)
+    send(ch2, "hi")
+    assert_eq(try_recv(ch2), "hi")
+    assert_eq(try_recv(ch2), null)
+    close(ch2)
+
+    // mutex: try_acquire fails while held, succeeds after release
+    let m = mutex()
+    acquire(m)
+    assert_eq(try_acquire(m), false)
+    release(m)
+    assert_eq(try_acquire(m), true)
+    release(m)
+}

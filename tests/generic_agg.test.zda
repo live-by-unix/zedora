@@ -1,0 +1,55 @@
+// Generic aggregates: struct/enum type parameters monomorphized at
+// concrete use sites, plus where-clause trait bound enforcement.
+struct Pair<T> {
+    first: T,
+    second: T,
+}
+
+enum Opt2<T> {
+    Some2(T),
+    None2,
+}
+
+func swap<T>(p: Pair<T>) -> Pair<T> {
+    return Pair<T> { first: p.second, second: p.first }
+}
+
+trait Greet {
+    func greet(self) -> string
+}
+
+struct Dog {}
+impl Greet for Dog {
+    func greet(self) -> string { return "woof" }
+}
+
+struct Rock {}
+
+func speak<T>(x: T) -> string where T: Greet { return x.greet() }
+
+func main() {
+    let p = Pair<int> { first: 1, second: 2 }
+    assert_eq(p.first + p.second, 3)
+
+    let q = Pair<string> { first: "a", second: "b" }
+    assert_eq(q.first + q.second, "ab")
+
+    let r = swap(Pair<int> { first: 10, second: 20 })
+    assert_eq(r.first, 20)
+    assert_eq(r.second, 10)
+
+    let o = Opt2<int>::Some2(42)
+    match (o) {
+        Opt2<int>::Some2(v) => assert_eq(v, 42),
+        Opt2<int>::None2 => panic("expected Some2"),
+    }
+
+    let n = Opt2<string>::None2
+    match (n) {
+        Opt2<string>::Some2(v) => panic("expected None2"),
+        Opt2<string>::None2 => {},
+    }
+
+    // where clause: Dog implements Greet, so this instantiation is legal
+    assert_eq(speak(Dog {}), "woof")
+}

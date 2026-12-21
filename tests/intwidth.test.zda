@@ -1,0 +1,21 @@
+// Fixed-width integer literals: suffixes select the type and literals
+// must fit the type's range (checked by the compiler — see Z0459).
+func takes_i8(x: i8) -> i8 { return x }
+func takes_u16(x: u16) -> u16 { return x }
+
+func main() {
+    let a: i8 = 100
+    let b: u8 = 255
+    let c = 12i8
+    let d = 200u8
+    let e = -128i16
+    let f = 60000u16
+    assert_eq(a, 100)
+    assert_eq(b, 255)
+    assert_eq(c, 12)
+    assert_eq(d, 200)
+    assert_eq(e, -128)
+    assert_eq(f, 60000)
+    assert_eq(takes_i8(12i8), 12)
+    assert_eq(takes_u16(42u16), 42)
+}

@@ -54,7 +54,7 @@ less main.ll</code></pre>
   <li>No LLVM optimization passes inside zgen — optimization is whatever <code>clang -O&lt;n&gt;</code> applies to the IR + runtime.</li>
   <li>Aggregates are boxed/uniform — good for simplicity, not peak performance.</li>
   <li>String slicing is byte-based here (vs char-based in the VM).</li>
-  <li>Generics monomorphize in <code>zsem</code> before IR gen (each instantiation is an ordinary function); trait calls resolve statically; <code>async</code>/<code>await</code> run eagerly — there is no coroutine lowering. <code>spawn</code>/<code>join</code>/<code>sleep</code> lower to pthread calls in <code>zrt.c</code>. See <a href="../language/generics-traits.html">Generics, Traits &amp; Classes</a> and <a href="../language/concurrency.html">Concurrency</a>.</li>
+  <li>Generics monomorphize in <code>zsem</code> before IR gen (each instantiation is an ordinary function); generic struct/enum specializations become ordinary aggregate types; trait calls resolve statically; <code>async</code>/<code>await</code> run eagerly — there is no coroutine lowering. <code>spawn</code>/<code>join</code>/<code>sleep</code>, channels, and mutexes lower to pthread calls in <code>zrt.c</code>. See <a href="../language/generics-traits.html">Generics, Traits &amp; Classes</a> and <a href="../language/concurrency.html">Concurrency</a>.</li>
 </ul>
 </article></main>
 <script src="../assets/js/search-index.js"></script>

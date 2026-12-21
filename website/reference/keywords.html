@@ -35,11 +35,12 @@
   <tr><td><code>struct</code></td><td>Struct declaration</td></tr>
   <tr><td><code>enum</code></td><td>Enum declaration</td></tr>
   <tr><td><code>impl</code></td><td>Method/trait impl block</td></tr>
-  <tr><td><code>class</code></td><td>Class declaration (struct-equivalent today)</td></tr>
-  <tr><td><code>trait</code> / <code>interface</code></td><td>Trait declaration (parsed; dispatch unimplemented)</td></tr>
+  <tr><td><code>class</code></td><td>Class declaration with <code>extends</code> inheritance</td></tr>
+  <tr><td><code>extends</code></td><td>Single inheritance for classes (<code>class B extends A</code>)</td></tr>
+  <tr><td><code>trait</code> / <code>interface</code></td><td>Trait declaration with static dispatch</td></tr>
   <tr><td><code>match</code></td><td>Pattern matching</td></tr>
   <tr><td><code>type</code></td><td>Type alias</td></tr>
-  <tr><td><code>where</code></td><td>Where clause (parsed; not enforced)</td></tr>
+  <tr><td><code>where</code></td><td>Where clause — trait bounds enforced at generic instantiation</td></tr>
   <tr><td><code>true</code> / <code>false</code></td><td>Boolean literals</td></tr>
   <tr><td><code>null</code></td><td>Null literal</td></tr>
   <tr><td><code>pub</code> / <code>public</code></td><td>Public visibility</td></tr>
@@ -68,7 +69,7 @@
   <tr><td><code>unsafe</code> / <code>extern</code></td><td>Unsafe blocks / extern declarations</td></tr>
   <tr><td><code>move</code></td><td>Move semantics (future ownership)</td></tr>
   <tr><td><code>try</code> / <code>catch</code> / <code>throw</code></td><td>Exception handling</td></tr>
-  <tr><td><code>extends</code> / <code>final</code> / <code>override</code> / <code>virtual</code> / <code>abstract</code></td><td>Inheritance</td></tr>
+  <tr><td><code>final</code> / <code>override</code> / <code>virtual</code> / <code>abstract</code></td><td>Inheritance modifiers (reserved)</td></tr>
   <tr><td><code>namespace</code> / <code>region</code> / <code>using</code> / <code>module</code></td><td>Namespacing</td></tr>
   <tr><td><code>select</code> / <code>case</code> / <code>default</code> / <code>switch</code> / <code>do</code> / <code>goto</code></td><td>Alternative control flow</td></tr>
   <tr><td><code>get</code> / <code>set</code> / <code>yield</code> / <code>from</code> / <code>with</code></td><td>Properties, generators, context managers</td></tr>

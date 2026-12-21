@@ -415,7 +415,9 @@ pub fn lex(file: &SourceFile, _file_idx: usize, diags: &mut Diagnostics) -> Vec<
                 }
             }
             let mut suffix = String::new();
-            while i < src.len() && src[i].is_ascii_alphabetic() {
+            // Suffixes may contain digits (`i8`, `u128`, `f32`), but must
+            // start with an ASCII letter.
+            while i < src.len() && (src[i].is_ascii_alphanumeric() || src[i] == b'_') {
                 suffix.push(src[i] as char);
                 i += 1;
             }

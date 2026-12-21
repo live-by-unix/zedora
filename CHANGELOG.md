@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.1.0 — Generics, Traits, Concurrency & More
+
+### Language
+- **Generics monomorphization** — `func f<T>(x: T)` instantiated per concrete call site with inferred type arguments (no turbofish); nested generic calls, generic methods, field/method access on type parameters
+- **Generic aggregates** — `struct Pair<T>` / `enum Either<L,R>` specialize per concrete use (`Pair<int>`); works in signatures, literals, patterns, and inside generic bodies (spec-id remapping through monomorphization)
+- **Traits** — `trait` declarations with bodyless signatures; `impl Trait for Type` validates required methods (Z0450–Z0454); static dispatch through generic instantiations
+- **Where clauses** — `func f<T>(x: T) where T: Greet` enforced at instantiation (Z0456); multiple bounds supported
+- **Classes** — `class` + `new Type(args)` positional constructors; single inheritance via `extends` (parent fields form layout prefix, methods resolve up the chain; Z0457/Z0458)
+- **Ownership/borrow checking** — definite-assignment (Z0504), immutable assignment (Z0509), borrow conflicts (Z0505/6/8); `&T` types as `Ref` with auto-deref. No move semantics — runtime values are shared references
+- **Async/await** — `async func` + postfix `expr.await`; eager run-to-completion semantics (no scheduler yet)
+- **Channels** — `chan(cap)`, `send`, `recv`, `try_recv`, `close`; real pthread blocking/condvars natively, eager queues in zvm
+- **Mutexes** — `mutex`, `acquire`, `release`, `try_acquire`; pthread-backed natively
+- **Integer width checks** — literals range-checked per type incl. negated literals (Z0459); lexer accepts alphanumeric suffixes (`12i8`)
+
+### Fixes
+- `==` now compares across all int-width tags by value (`12i8 == 12`)
+- Suffix literals like `12i8` no longer lex as `12i` + `8`
+- Inherited class fields/methods work across multi-level chains; `new` constructors resolve inherited fields
+
+### Tooling
+- **`zedora lint`** — Z0501 unused-var / Z0502 unneeded-mut warnings
+- **`zedora doc`** — wraps the zdoc generator (now a lib+bin)
+
 ## 1.0.6 — Unicode-Correct Strings
 
 ### Fixes

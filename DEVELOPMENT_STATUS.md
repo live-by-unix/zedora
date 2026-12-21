@@ -55,7 +55,7 @@
 - [x] ownership/borrow checking (definite-assignment + borrow conflicts)
 - [x] async/await (eager run-to-completion semantics), concurrency primitives (`spawn`/`join`/`sleep`)
 
-## v1.0.6+ additions (verified in both zvm and native AOT)
+## v1.1.0 additions (verified in both zvm and native AOT)
 - **Generics monomorphization** — `func f<T>(x: T)` instantiated per concrete
   call site (`f<int>`, `f<string>`); type inference from arguments, nested
   generic calls, generic methods, field access and method calls on type

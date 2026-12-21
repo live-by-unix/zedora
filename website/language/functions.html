@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Functions &amp; Closures — Zedora Docs</title>
-<meta name="description" content="Zedora functions: declarations, parameters, return types, recursion, methods, closures, captures, and function values.">
+<meta name="description" content="Zedora functions: declarations, parameters, return types, recursion, methods, generics with where clauses, closures, captures, and function values.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Functions &amp; Closures — Zedora Docs">
 <meta property="og:description" content="func declarations, methods, closures, and captures in Zedora.">
@@ -49,7 +49,27 @@ impl Point {
 
 let p = Point { x: 3, y: 4 }
 println(p.mag())            // 25</code></pre>
-<p>Methods are found on struct and enum receiver types. Method calls on strings, arrays, and other primitives dispatch to <a href="../reference/methods.html">builtin methods</a>.</p>
+<p>Methods are found on struct and enum receiver types, including through <code>extends</code> inheritance chains. Method calls on strings, arrays, and other primitives dispatch to <a href="../reference/methods.html">builtin methods</a>.</p>
+
+<h2 id="generics">Generic functions</h2>
+<p>Functions take type parameters in angle brackets; the concrete types are <strong>inferred from call-site arguments</strong> and the function is monomorphized — a specialized copy is generated per type combination:</p>
+<pre class="code" data-lang="zda"><code>func identity&lt;T&gt;(x: T) -&gt; T {
+    return x
+}
+
+func const_of&lt;A, B&gt;(a: A, b: B) -&gt; A {
+    return a
+}</code></pre>
+<ul>
+  <li>Multiple type parameters are allowed: <code>func f&lt;A, B&gt;(a: A, b: B)</code>.</li>
+  <li>Type parameters work in parameter and return positions, nested generics, and inside other generic bodies (instantiations cascade).</li>
+  <li>There is no turbofish syntax — <code>f&lt;int&gt;(x)</code> does not parse; inference always applies.</li>
+  <li><code>where</code> clauses enforce trait bounds at instantiation (Z0456):</li>
+</ul>
+<pre class="code" data-lang="zda"><code>func speak&lt;T&gt;(x: T) -&gt; string where T: Greet {
+    return x.greet()
+}</code></pre>
+<p>See <a href="generics-traits.html">Generics, Traits &amp; Classes</a> for the full type-system story, including generic structs/enums and trait dispatch.</p>
 
 <h2 id="closures">Closures</h2>
 <p>Closures use pipe syntax: <code>|params| expr</code> or <code>|params| { block }</code>.</p>

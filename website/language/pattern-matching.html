@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pattern Matching — Zedora Docs</title>
-<meta name="description" content="Zedora match expressions and patterns: wildcards, literals, bindings, tuples, structs, enum variants, or-patterns, and ranges.">
+<meta name="description" content="Zedora match expressions and patterns: wildcards, literals, bindings, tuples, structs, generic specializations, enum variants, or-patterns, and ranges.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Pattern Matching — Zedora Docs">
 <meta property="og:description" content="match expressions and the full pattern grammar in Zedora.">
@@ -41,7 +41,9 @@
   <tr><td>Binding</td><td><code>x</code>, <code>name</code></td><td>the value (irrefutable)</td></tr>
   <tr><td>Tuple</td><td><code>(a, b)</code></td><td>element-wise</td></tr>
   <tr><td>Struct</td><td><code>Point { x, y }</code></td><td>named fields</td></tr>
+  <tr><td>Specialized struct</td><td><code>Pair&lt;int&gt; { first: a, second: b }</code></td><td>named fields on a generic specialization</td></tr>
   <tr><td>Enum variant</td><td><code>Shape::Circle(r)</code></td><td>payload fields</td></tr>
+  <tr><td>Specialized variant</td><td><code>Either&lt;string, int&gt;::Left(s)</code></td><td>payload on a generic specialization</td></tr>
   <tr><td>Bare variant</td><td><code>Some(v)</code>, <code>Ok(x)</code>, <code>Err(e)</code>, <code>None</code></td><td>payload or nothing</td></tr>
   <tr><td>Or-pattern</td><td><code>A | B</code></td><td>shared bindings</td></tr>
   <tr><td>Range</td><td><code>0..10</code>, <code>1..=5</code></td><td>—</td></tr>

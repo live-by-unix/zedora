@@ -40,8 +40,10 @@
 <ol>
   <li><strong>Loads modules</strong> — resolves <code>import</code> paths against the project dir and stdlib root, recursively parsing dependencies (<code>Z0301</code>/<code>Z0302</code>/<code>Z0303</code>).</li>
   <li><strong>Builds registries</strong> — functions, structs, enums, traits with field/variant tables.</li>
-  <li><strong>Type-checks bodies</strong> — scope resolution, identifier lookup, operator validity, call arity/types, field/method lookup, pattern typing, return-type checks.</li>
-  <li><strong>Desugars builtins</strong> — <code>print/println/len/assert/…</code> and method calls on primitives become <code>TExprKind::Builtin("bm.*"/"bc.*")</code> nodes; closures become synthetic functions with captured environments.</li>
+  <li><strong>Type-checks bodies</strong> — scope resolution, identifier lookup, operator validity, call arity/types, field/method lookup, pattern typing, return-type checks, ownership/borrow rules, <code>where</code>-clause bounds, integer-width range checks.</li>
+  <li><strong>Monomorphizes generics</strong> — generic functions are instantiated per concrete call site; generic struct/enum specializations (<code>Pair&lt;int&gt;</code>) are materialized in the registry and spec ids remapped through instantiation.</li>
+  <li><strong>Merges inheritance</strong> — <code>extends</code> parents contribute a field prefix and method lookup walks the chain.</li>
+  <li><strong>Desugars builtins</strong> — <code>print/println/len/assert/…</code>, channels/mutexes, and method calls on primitives become <code>TExprKind::Builtin("bm.*"/"bc.*")</code> nodes; closures become synthetic functions with captured environments.</li>
 </ol>
 <p>Errors: the <code>Z04xx</code> family — see the <a href="../diagnostics/index.html">Diagnostics Index</a>.</p>
 

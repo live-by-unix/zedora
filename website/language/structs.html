@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Structs &amp; impl — Zedora Docs</title>
-<meta name="description" content="Zedora structs: declarations, literals, field access, impl blocks, methods with self, visibility modifiers, and classes.">
+<meta name="description" content="Zedora structs: declarations, literals, field access, impl blocks, methods with self, generic structs, visibility modifiers, and classes with inheritance.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Structs &amp; impl — Zedora Docs">
 <meta property="og:description" content="Struct declarations, literals, fields, impl blocks, and methods in Zedora.">
@@ -26,8 +26,23 @@
   <li>Fields are <code>name: type</code> pairs separated by commas (semicolons also accepted).</li>
   <li>Field types are required — <code>name: type</code>; omitting the type is a parse error.</li>
   <li><code>pub</code>/<code>priv</code> before a field sets visibility (parsed; enforcement is limited today — everything is reachable).</li>
+  <li>Structs can be generic: <code>struct Pair&lt;T&gt; { first: T, second: T }</code> — each concrete use (<code>Pair&lt;int&gt;</code>) produces a specialized type; see <a href="generics-traits.html#generic-aggregates">Generic structs &amp; enums</a>.</li>
   <li><code>class Name { ... }</code> shares the struct representation and adds <code>extends Parent</code> single inheritance plus positional construction via <code>new Name(a, b)</code> — see <a href="generics-traits.html">Generics, Traits &amp; Classes</a>.</li>
 </ul>
+
+<h3 id="generic-structs">Generic structs</h3>
+<pre class="code" data-lang="zda"><code>struct Pair&lt;T&gt; { first: T, second: T }
+
+impl Pair&lt;T&gt; {
+    fn swapped(self) -&gt; Pair&lt;T&gt; {
+        return Pair&lt;T&gt; { first: self.second, second: self.first }
+    }
+}
+
+let p = Pair&lt;int&gt; { first: 1, second: 2 }
+let q = p.swapped()        // Pair&lt;int&gt; — impl specializes too
+assert_eq(q.first, 2)</code></pre>
+<p>Specializations work in type positions, literals, patterns (<code>Pair&lt;int&gt; { first: a, second: b }</code>), and inside generic functions. Wrong type-argument counts are <code>Z0455</code>.</p>
 
 <h2 id="literal">Constructing values</h2>
 <pre class="code" data-lang="zda"><code>let p = Point { x: 3, y: 4 }</code></pre>

@@ -85,16 +85,17 @@ s[-3..]    // negative bounds count from the end</code></pre>
 <pre class="code" data-lang="zda"><code>-x      // numeric negation (Z0411 if non-numeric)
 !x      // boolean not
 ~x      // bitwise not — integers only (Z0412)
-*x      // dereference — parsed; limited support
-&amp;x     // reference-of — parsed; limited support</code></pre>
+*x      // dereference — limited support
+&amp;x     // borrow-of — tracked by the borrow checker (Z0505/Z0506/Z0508);
+          // evaluates to the underlying value at runtime</code></pre>
 
 <h2 id="misc-expr">Other expression forms</h2>
 <table>
   <tr><th>Form</th><th>Example</th></tr>
   <tr><td>Array literal</td><td><code>[1, 2, 3]</code>, <code>[]</code> (needs annotation)</td></tr>
   <tr><td>Tuple literal</td><td><code>(1, "a")</code>, single-element needs trailing comma: <code>(1,)</code></td></tr>
-  <tr><td>Struct literal</td><td><code>Point { x: 3, y: 4 }</code></td></tr>
-  <tr><td>Enum literal</td><td><code>Shape::Circle(7)</code> or bare <code>Circle(7)</code>, <code>None</code>, <code>Some(1)</code>, <code>Ok(v)</code>, <code>Err(e)</code></td></tr>
+  <tr><td>Struct literal</td><td><code>Point { x: 3, y: 4 }</code>; generic forms <code>Pair&lt;int&gt; { first: 1, second: 2 }</code></td></tr>
+  <tr><td>Enum literal</td><td><code>Shape::Circle(7)</code> or bare <code>Circle(7)</code>, <code>None</code>, <code>Some(1)</code>, <code>Ok(v)</code>, <code>Err(e)</code>; generic forms <code>Either&lt;string,int&gt;::Left("x")</code></td></tr>
   <tr><td>Closure</td><td><code>|x: int| x * 2</code>, <code>(|x| { ... })</code></td></tr>
   <tr><td>Parenthesized</td><td><code>(a + b) * c</code></td></tr>
   <tr><td><code>typeof(e)</code></td><td>Static type name as string</td></tr>

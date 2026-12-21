@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Enums — Zedora Docs</title>
-<meta name="description" content="Zedora enums: variant declarations with tuple or struct payloads, construction, Option/Result sentinels, and impl blocks on enums.">
+<meta name="description" content="Zedora enums: variant declarations with tuple or struct payloads, generic enums with per-use specialization, Option/Result sentinels, and impl blocks on enums.">
 <meta name="site-prefix" content="../">
 <meta property="og:title" content="Enums — Zedora Docs">
 <meta property="og:description" content="Enum declarations, variants, payloads, and literals in Zedora.">
@@ -27,7 +27,21 @@
   <li>Variants are comma-separated; trailing comma optional.</li>
   <li>Payload forms: <strong>tuple-style</strong> <code>Circle(int)</code> or <strong>struct-style</strong> <code>Point { x: int, y: int }</code> (the struct form is parsed and stored, though pattern ergonomics for named fields are limited).</li>
   <li>Unit variants have no payload: <code>Dot</code>.</li>
+  <li>Enums can be generic: <code>enum Either&lt;L, R&gt; { Left(L), Right(R) }</code> — each concrete use specializes the variant payload types (<code>Either&lt;string, int&gt;</code>).</li>
 </ul>
+
+<h3 id="generic-enums">Generic enums</h3>
+<pre class="code" data-lang="zda"><code>enum Either&lt;L, R&gt; { Left(L), Right(R) }
+
+let e = Either&lt;string, int&gt;::Left("hi")
+let f = Either&lt;string, int&gt;::Right(42)
+
+// patterns accept the specialization too
+match (e) {
+    Either&lt;string, int&gt;::Left(s) =&gt; println(s),
+    Either&lt;string, int&gt;::Right(n) =&gt; println(n),
+}</code></pre>
+<p>Generic enum methods via <code>impl Either&lt;L, R&gt;</code> also work — the impl specializes along with each concrete use.</p>
 
 <h2 id="construction">Constructing values</h2>
 <pre class="code" data-lang="zda"><code>let a = Shape::Circle(7)     // qualified form

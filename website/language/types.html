@@ -56,6 +56,7 @@ let b: double = 2.5    // explicit
 var s = "hi"           // string
 func add(x: int, y: int) -&gt; int { return x + y }</code></pre>
 <div class="note">When inference fails — e.g. an empty array literal <code>[]</code> or <code>null</code> with no other constraint — the compiler emits <code>Z0401: cannot infer type</code>. Add an annotation.</div>
+<p>Generic specializations are valid annotations too: <code>let p: Pair&lt;int&gt; = ...</code>, <code>func f(x: Either&lt;string, int&gt;)</code>. Bare generic names (<code>Pair</code> without arguments) refer to the generic declaration and are rejected where a concrete type is required.</p>
 
 <h2 id="casts">Casts</h2>
 <p>Use <code>as</code> to convert between numeric types and to stringify values:</p>

@@ -80,9 +80,10 @@ zedora test [dir]      # run .zda tests
 zedora fmt             # canonical formatter
 zedora clean           # remove artifacts
 zedora emit-ir [file]  # dump LLVM IR
+zedora lint [file]     # warnings (unused vars, unneeded mut)
+zedora doc [path]      # generate Markdown API docs
 
 zpm init|add|remove|install|update|list|tree|outdated|info|search|publish|audit|clean|doctor
-zdoc [path]            # generate Markdown API docs
 zedora-lsp              # language server (stdio)
 ```
 

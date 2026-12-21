@@ -61,6 +61,25 @@ pub enum Type {
 }
 
 impl Type {
+    /// Types with move semantics (non-`Copy` owned values).
+    /// References, raw pointers, type params and dynamic types are
+    /// treated permissively (not moved) by the ownership checker.
+    pub fn is_move(&self) -> bool {
+        !self.is_copy()
+            && !matches!(
+                self,
+                Type::Ref(_)
+                    | Type::Ptr(_)
+                    | Type::Param(_)
+                    | Type::Var(_)
+                    | Type::Dyn
+                    | Type::Null
+                    | Type::Unit
+            )
+    }
+}
+
+impl Type {
     pub fn is_numeric(&self) -> bool {
         matches!(
             self,
@@ -231,6 +250,25 @@ pub struct Registry {
     pub struct_by_name: HashMap<String, u32>,
     pub enum_by_name: HashMap<String, u32>,
     pub aliases: HashMap<String, TypeRefAst>,
+    /// trait name -> method signatures (params include `self` first)
+    pub traits: HashMap<String, TraitSig>,
+    /// (trait_name, type_name) pairs from `impl Trait for Type`
+    pub trait_impls: Vec<(String, String)>,
+}
+
+/// Signature of a trait method declaration.
+#[derive(Clone, Debug)]
+pub struct TraitMethod {
+    pub name: String,
+    pub params: Vec<Type>,
+    pub ret: Type,
+}
+
+/// A registered trait/interface.
+#[derive(Clone, Debug)]
+pub struct TraitSig {
+    pub name: String,
+    pub methods: Vec<TraitMethod>,
 }
 
 /// Type alias kept as AST type for lazy resolution.
@@ -560,6 +598,8 @@ pub struct CompileOptions {
     pub search_dirs: Vec<PathBuf>,
     /// Stdlib root containing `std/*.zda` modules.
     pub stdlib: PathBuf,
+    /// Enable extra lint warnings (unused variables, unused `mut`).
+    pub lint: bool,
 }
 
 impl Default for CompileOptions {
@@ -568,6 +608,7 @@ impl Default for CompileOptions {
             roots: Vec::new(),
             search_dirs: Vec::new(),
             stdlib: PathBuf::from("std"),
+            lint: false,
         }
     }
 }
@@ -619,14 +660,37 @@ pub fn compile(opts: &CompileOptions) -> Result<TProgram, CompileError> {
             map: cx.map,
         });
     }
-    Ok(TProgram {
+    let mut prog = TProgram {
         modules: cx.modules,
         registry: cx.registry,
         entry: 0,
         synthetic_funcs: syn_tfuncs,
         diags: cx.diags,
         map: cx.map,
-    })
+    };
+    // Generics monomorphization: instantiate generic functions at each
+    // concrete call site so both backends emit fully-typed code.
+    monomorphize(&mut prog);
+    // Ownership / borrow checking over the (now concrete) typed program.
+    let own_diags = {
+        let mut d = Diagnostics::new();
+        ownership_check(&prog, &mut d);
+        d
+    };
+    prog.diags.items.extend(own_diags.items);
+    // Optional lint warnings (zedora lint).
+    if opts.lint {
+        let mut d = Diagnostics::new();
+        lint_program(&prog, &mut d);
+        prog.diags.items.extend(d.items);
+    }
+    if prog.diags.has_errors() {
+        return Err(CompileError {
+            diags: prog.diags,
+            map: prog.map,
+        });
+    }
+    Ok(prog)
 }
 
 // ===================== Context =====================
@@ -855,8 +919,9 @@ impl<'a> Context<'a> {
         for mi in 0..self.raw.len() {
             self.register_type_decls(mi);
         }
-        // Second pass: build function signatures.
+        // Second pass: register traits, then build function signatures.
         for mi in 0..self.raw.len() {
+            self.register_traits(mi);
             self.register_funcs(mi);
         }
         // Third pass: type-check bodies.
@@ -902,6 +967,156 @@ impl<'a> Context<'a> {
                         .insert(ta.name.clone(), TypeRefAst(ta.ty.clone()));
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// Register trait/interface declarations so `impl Trait for Type`
+    /// blocks can be validated against the required method set.
+    fn register_traits(&mut self, mi: usize) {
+        let items = self.raw[mi].ast.items.clone();
+        for item in &items {
+            if let ItemKind::Trait(td) = &item.kind {
+                let mut methods = Vec::new();
+                for sub in &td.items {
+                    if let ItemKind::Func(f) = &sub.kind {
+                        let params: Vec<Type> = f
+                            .params
+                            .iter()
+                            .map(|p| {
+                                p.ty.as_ref()
+                                    .map(|t| self.resolve_type_ref(t, &td.type_params, mi))
+                                    .unwrap_or(Type::Dyn)
+                            })
+                            .collect();
+                        let ret = f
+                            .ret
+                            .as_ref()
+                            .map(|t| self.resolve_type_ref(t, &td.type_params, mi))
+                            .unwrap_or(Type::Void);
+                        methods.push(TraitMethod {
+                            name: f.name.clone(),
+                            params,
+                            ret,
+                        });
+                    }
+                }
+                self.registry.traits.insert(
+                    td.name.clone(),
+                    TraitSig {
+                        name: td.name.clone(),
+                        methods,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Verify that `impl TraitName for TypeName` provides every method the
+    /// trait declares, with a compatible signature. Emits Z045x errors.
+    fn check_trait_impl(&mut self, mi: usize, ib: &ImplBlock, fidx: usize) {
+        let Some(tname) = &ib.trait_name else { return };
+        let Some(tsig) = self.registry.traits.get(tname).cloned() else {
+            self.diags.error(Diagnostic::error(
+                fidx,
+                Span::default(),
+                "Z0450",
+                format!("unknown trait '{}' in impl block", tname),
+            ));
+            return;
+        };
+        self.registry
+            .trait_impls
+            .push((tname.clone(), ib.type_name.clone()));
+        // impl methods registered for this type (self_type is a struct or
+        // enum id; match by name since the id spaces overlap)
+        let impl_sigs: Vec<&FuncSig> = self
+            .registry
+            .funcs
+            .iter()
+            .filter(|s| {
+                if !(s.module == mi && s.is_method) {
+                    return false;
+                }
+                match s.self_type {
+                    Some(id) => {
+                        self.registry
+                            .structs
+                            .get(id as usize)
+                            .map(|x| x.name == ib.type_name)
+                            .unwrap_or(false)
+                            || self
+                                .registry
+                                .enums
+                                .get(id as usize)
+                                .map(|x| x.name == ib.type_name)
+                                .unwrap_or(false)
+                    }
+                    None => false,
+                }
+            })
+            .collect();
+        for tm in &tsig.methods {
+            let found = impl_sigs.iter().find(|s| s.name == tm.name);
+            match found {
+                None => {
+                    self.diags.error(Diagnostic::error(
+                        fidx,
+                        Span::default(),
+                        "Z0451",
+                        format!(
+                            "impl {} for {} is missing required method '{}'",
+                            tname, ib.type_name, tm.name
+                        ),
+                    ));
+                }
+                Some(sig) => {
+                    // params include self at [0]; compare arity and rough types
+                    let want = tm.params.len();
+                    let got = sig.params.len();
+                    if want != got {
+                        self.diags.error(Diagnostic::error(
+                            fidx,
+                            Span::default(),
+                            "Z0452",
+                            format!(
+                                "method '{}': trait expects {} param(s), impl has {}",
+                                tm.name, want, got
+                            ),
+                        ));
+                    } else {
+                        for (i, (wp, gp)) in tm.params.iter().zip(sig.params.iter()).enumerate()
+                        {
+                            if !type_compatible(wp, &gp.1) {
+                                self.diags.error(Diagnostic::error(
+                                    fidx,
+                                    Span::default(),
+                                    "Z0453",
+                                    format!(
+                                        "method '{}': param {} type mismatch (trait {}, impl {})",
+                                        tm.name,
+                                        i + 1,
+                                        wp.display(&self.registry),
+                                        gp.1.display(&self.registry)
+                                    ),
+                                ));
+                            }
+                        }
+                        if !type_compatible(&tm.ret, &sig.ret) {
+                            self.diags.error(Diagnostic::error(
+                                fidx,
+                                Span::default(),
+                                "Z0454",
+                                format!(
+                                    "method '{}': return type mismatch (trait {}, impl {})",
+                                    tm.name,
+                                    tm.ret.display(&self.registry),
+                                    sig.ret.display(&self.registry)
+                                ),
+                            ));
+                        }
+                    }
+                }
             }
         }
     }
@@ -1169,6 +1384,7 @@ impl<'a> Context<'a> {
                     }
                 }
                 ItemKind::Impl(ib) => {
+                    self.check_trait_impl(mi, &ib, self.raw[mi].file_idx);
                     for sub in &ib.items {
                         if let ItemKind::Func(f) = &sub.kind {
                             if let Some(tf) = self.check_func(
@@ -1292,6 +1508,7 @@ impl<'a> Context<'a> {
         let fidx = self.raw[mi].file_idx;
         let sig_idx = self.find_sig(mi, f, self_ty.as_deref());
         let mut c = Checker::new(self, mi, fidx, imports, use_names);
+        c.tparams = f.type_params.clone();
         // params — captured environment values come first (closures only)
         let mut params: Vec<TParam> = pre_params
             .iter()
@@ -1387,12 +1604,32 @@ impl<'a> Context<'a> {
     }
 
     fn find_sig(&self, mi: usize, f: &Func, self_ty: Option<&str>) -> Option<usize> {
-        // match by name + param count among funcs of this module
+        // match by name + param count among funcs of this module; for
+        // methods additionally match the impl self type (struct/enum name)
+        // since different types may define same-named methods
         self.registry.funcs.iter().position(|s| {
-            s.module == mi
-                && s.name == f.name
-                && s.params.len() == f.params.len()
-                && (self_ty.is_none() || s.is_method)
+            if !(s.module == mi && s.name == f.name && s.params.len() == f.params.len()) {
+                return false;
+            }
+            match self_ty {
+                Some(tn) => s
+                    .self_type
+                    .map(|id| {
+                        self.registry
+                            .structs
+                            .get(id as usize)
+                            .map(|x| x.name == tn)
+                            .unwrap_or(false)
+                            || self
+                                .registry
+                                .enums
+                                .get(id as usize)
+                                .map(|x| x.name == tn)
+                                .unwrap_or(false)
+                    })
+                    .unwrap_or(false),
+                None => true,
+            }
         })
     }
 }
@@ -1417,6 +1654,8 @@ struct Checker<'a, 'b> {
     in_try: bool,
     /// monotonically increasing local slot counter for this function
     func_next_slot: u32,
+    /// type parameters of the function being checked (`func f<T>`)
+    tparams: Vec<String>,
 }
 
 impl<'a, 'b> Checker<'a, 'b> {
@@ -1441,6 +1680,7 @@ impl<'a, 'b> Checker<'a, 'b> {
             loop_depth: 0,
             in_try: false,
             func_next_slot: 0,
+            tparams: Vec::new(),
         }
     }
 
@@ -1483,7 +1723,8 @@ impl<'a, 'b> Checker<'a, 'b> {
     }
 
     fn resolve_type(&mut self, tr: &TypeRef) -> Type {
-        self.cx.resolve_type_ref(tr, &[], self.module)
+        let tps = self.tparams.clone();
+        self.cx.resolve_type_ref(tr, &tps, self.module)
     }
 
     // ----- statements -----
@@ -2095,7 +2336,11 @@ impl<'a, 'b> Checker<'a, 'b> {
                         }
                         inner.ty.clone()
                     }
-                    UnOp::Deref | UnOp::Ref => inner.ty.clone(),
+                    UnOp::Deref => match &inner.ty {
+                        Type::Ref(t) | Type::Ptr(t) => (**t).clone(),
+                        t => t.clone(),
+                    },
+                    UnOp::Ref => Type::Ref(Box::new(inner.ty.clone())),
                     UnOp::PreInc | UnOp::PreDec => inner.ty.clone(),
                 };
                 te!(
@@ -2158,7 +2403,7 @@ impl<'a, 'b> Checker<'a, 'b> {
             } => self.method_call_expr(recv, method, args, type_args, span),
             ExprKind::Field { recv, field } => {
                 let r = self.expr(recv);
-                let rty = r.ty.clone();
+                let rty = peel_ref(&r.ty);
                 match &rty {
                     Type::Struct(sid) => {
                         let sfields = self.cx.registry.structs[*sid as usize].fields.clone();
@@ -2200,6 +2445,16 @@ impl<'a, 'b> Checker<'a, 'b> {
                             te!(TExprKind::Lit(TLit::Null), Type::Dyn)
                         }
                     }
+                    // Field access on a generic parameter defers to
+                    // monomorphization; emit a dynamic field read.
+                    Type::Param(_) | Type::Dyn => te!(
+                        TExprKind::Field {
+                            recv: Box::new(r),
+                            field: usize::MAX,
+                            name: field.clone()
+                        },
+                        Type::Dyn
+                    ),
                     _ => {
                         self.err(
                             span,
@@ -2218,10 +2473,14 @@ impl<'a, 'b> Checker<'a, 'b> {
                 let r = self.expr(recv);
                 let i = self.expr(index);
                 self.expect_int_like(&i.ty, i.span, "index");
-                let ty = match &r.ty {
+                let rty = peel_ref(&r.ty);
+                let ty = match &rty {
                     Type::Array(t) => (**t).clone(),
                     Type::Str => Type::Char,
                     Type::Tuple(ts) => ts.first().cloned().unwrap_or(Type::Dyn),
+                    // Generic parameters defer element typing to
+                    // monomorphization; the runtime is dynamically typed.
+                    Type::Param(_) | Type::Dyn => Type::Dyn,
                     _ => {
                         self.err(
                             span,
@@ -2251,10 +2510,14 @@ impl<'a, 'b> Checker<'a, 'b> {
                 for b in st.iter().chain(en.iter()) {
                     self.expect_int_like(&b.ty, b.span, "slice bound");
                 }
-                let ty = match &r.ty {
+                let rty = peel_ref(&r.ty);
+                let ty = match &rty {
                     Type::Str => Type::Str,
                     Type::Array(t) => Type::Array(t.clone()),
                     Type::Tuple(ts) => Type::Tuple(ts.clone()),
+                    // Slicing a generic parameter yields the same type.
+                    Type::Param(_) => rty.clone(),
+                    Type::Dyn => Type::Dyn,
                     _ => {
                         self.err(
                             span,
@@ -2529,8 +2792,13 @@ impl<'a, 'b> Checker<'a, 'b> {
                 te!(TExprKind::Try(Box::new(i)), ty)
             }
             ExprKind::Await(inner) => {
-                self.err(span, "Z0424", "async/await is not yet implemented");
-                self.expr(inner)
+                // async/await uses eager run-to-completion semantics:
+                // calling an `async func` evaluates its body immediately and
+                // `await` yields the produced value. True scheduling is
+                // provided by the concurrency primitives (spawn/sleep/join).
+                let i = self.expr(inner);
+                let ity = i.ty.clone();
+                te!(TExprKind::Await(Box::new(i)), ity)
             }
             ExprKind::Cast { expr, ty } => {
                 let inner = self.expr(expr);
@@ -2934,6 +3202,7 @@ impl<'a, 'b> Checker<'a, 'b> {
             _ => None,
         };
         // check arg count if sig known
+        let mut subst: HashMap<String, Type> = HashMap::new();
         if let Some(si) = sig_idx {
             let sig = self.cx.registry.funcs[si].clone();
             if sig.params.len() != tes.len() && !sig.is_method {
@@ -2949,9 +3218,17 @@ impl<'a, 'b> Checker<'a, 'b> {
                     ),
                 ));
             }
+            // Infer generic type arguments from the call's argument types so
+            // the call site gets a concrete return type.
+            if !sig.type_params.is_empty() {
+                for (p, a) in sig.params.iter().zip(tes.iter()) {
+                    unify_param(&p.1, &a.ty, &mut subst);
+                }
+            }
             for (i, (p, a)) in sig.params.iter().zip(tes.iter()).enumerate() {
+                let pt = subst_ty(&p.1, &subst);
                 self.check_assignable(
-                    &p.1,
+                    &pt,
                     &a.ty,
                     a.span,
                     &format!("argument {} type mismatch", i + 1),
@@ -2959,7 +3236,10 @@ impl<'a, 'b> Checker<'a, 'b> {
             }
         }
         let ret_ty = sig_idx
-            .map(|si| self.cx.registry.funcs[si].ret.clone())
+            .map(|si| {
+                let r = self.cx.registry.funcs[si].ret.clone();
+                subst_ty(&r, &subst)
+            })
             .unwrap_or(Type::Dyn);
         TExpr {
             kind: TExprKind::Call {
@@ -2997,8 +3277,9 @@ impl<'a, 'b> Checker<'a, 'b> {
         for a in args {
             tes.push(self.expr(a));
         }
-        // find method on receiver type
-        let sig_idx = match &r.ty {
+        // find method on receiver type (auto-deref through references)
+        let rty = peel_ref(&r.ty);
+        let sig_idx = match &rty {
             Type::Struct(sid) => self.find_method(*sid as usize, true, method),
             Type::Enum(eid) => self.find_method(*eid as usize, false, method),
             Type::Str => self.find_prelude_method("string", method),
@@ -3023,14 +3304,27 @@ impl<'a, 'b> Checker<'a, 'b> {
                         ),
                     ));
                 }
+                // Infer generic type arguments (self param unifies with the
+                // receiver type) so the call site gets a concrete return type.
+                let mut subst: HashMap<String, Type> = HashMap::new();
+                if !sig.type_params.is_empty() {
+                    if let Some(pt) = sig.params.first() {
+                        unify_param(&pt.1, &rty, &mut subst);
+                    }
+                    for (p, a) in sig.params.iter().skip(1).zip(tes.iter()) {
+                        unify_param(&p.1, &a.ty, &mut subst);
+                    }
+                }
                 for (i, (p, a)) in sig.params.iter().skip(1).zip(tes.iter()).enumerate() {
+                    let pt = subst_ty(&p.1, &subst);
                     self.check_assignable(
-                        &p.1,
+                        &pt,
                         &a.ty,
                         a.span,
                         &format!("argument {} type mismatch", i + 1),
                     );
                 }
+                let ret = subst_ty(&sig.ret, &subst);
                 TExpr {
                     kind: TExprKind::MethodCall {
                         recv: Box::new(r),
@@ -3038,13 +3332,39 @@ impl<'a, 'b> Checker<'a, 'b> {
                         args: tes,
                         func_sig: si,
                     },
-                    ty: sig.ret,
+                    ty: ret,
                     span,
                 }
             }
             None => {
+                // Receiver of generic/dynamic type: emit a dynamically
+                // dispatched builtin call (`bm.dyn`) resolved at runtime.
+                if matches!(rty, Type::Param(_) | Type::Dyn) {
+                    let mname = TExpr {
+                        kind: TExprKind::Lit(TLit::Str(method.to_string())),
+                        ty: Type::Str,
+                        span,
+                    };
+                    let mut all = Vec::with_capacity(tes.len() + 2);
+                    all.push(r);
+                    all.push(mname);
+                    all.extend(tes);
+                    return TExpr {
+                        kind: TExprKind::Call {
+                            func: Box::new(TExpr {
+                                kind: TExprKind::Builtin("bm.dyn".to_string()),
+                                ty: Type::Fn(vec![], Box::new(Type::Void)),
+                                span,
+                            }),
+                            args: all,
+                            func_sig: usize::MAX,
+                        },
+                        ty: Type::Dyn,
+                        span,
+                    };
+                }
                 // Builtin methods on primitive/container types.
-                if let Some(ret_ty) = builtin_method_ret(&r.ty, method, tes.len()) {
+                if let Some(ret_ty) = builtin_method_ret(&rty, method, tes.len()) {
                     let mut all = Vec::with_capacity(tes.len() + 1);
                     all.push(r);
                     all.extend(tes);
@@ -3358,7 +3678,9 @@ fn expr_name(e: &Expr) -> String {
 fn builtin_name(name: &str) -> Option<String> {
     match name {
         "print" | "println" | "eprint" | "eprintln" | "input" | "read_line" | "exit" | "panic"
-        | "assert" | "assert_eq" | "len" | "type_name" => Some(name.to_string()),
+        | "assert" | "assert_eq" | "len" | "type_name" | "spawn" | "sleep" | "join" => {
+            Some(name.to_string())
+        }
         _ => None,
     }
 }
@@ -3434,6 +3756,15 @@ fn remap_pat_slots(p: &TPat, map: &HashMap<String, u32>) -> TPat {
 
 /// Return type for builtin methods on primitive/container types, or None.
 /// `nargs` excludes the receiver.
+/// Peel `&T`/`*T` layers — the runtime represents references transparently,
+/// so member access auto-dereferences.
+fn peel_ref(ty: &Type) -> Type {
+    match ty {
+        Type::Ref(t) | Type::Ptr(t) => peel_ref(t),
+        t => t.clone(),
+    }
+}
+
 fn builtin_method_ret(ty: &Type, m: &str, nargs: usize) -> Option<Type> {
     let int = Type::Int;
     let boolean = Type::Bool;
@@ -3492,5 +3823,2033 @@ fn builtin_method_ret(ty: &Type, m: &str, nargs: usize) -> Option<Type> {
         // universal stringify — any type can be rendered as a string
         (_, "to_string") | (_, "str") | (_, "stringify") if nargs == 0 => Some(string),
         _ => None,
+    }
+}
+
+// ===================== Generics monomorphization =====================
+
+/// Where a TFunc lives inside a TProgram.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum FuncLoc {
+    Mod(usize, usize), // (module index, item index)
+    Syn(usize),        // synthetic_funcs index
+}
+
+fn prog_func_at<'a>(prog: &'a TProgram, loc: FuncLoc) -> Option<&'a TFunc> {
+    match loc {
+        FuncLoc::Mod(mi, ii) => match prog.modules.get(mi)?.items.get(ii)? {
+            TItem::Func(f) => Some(f),
+            _ => None,
+        },
+        FuncLoc::Syn(i) => prog.synthetic_funcs.get(i),
+    }
+}
+
+fn prog_func_at_mut<'a>(prog: &'a mut TProgram, loc: FuncLoc) -> Option<&'a mut TFunc> {
+    match loc {
+        FuncLoc::Mod(mi, ii) => match prog.modules.get_mut(mi)?.items.get_mut(ii)? {
+            TItem::Func(f) => Some(f),
+            _ => None,
+        },
+        FuncLoc::Syn(i) => prog.synthetic_funcs.get_mut(i),
+    }
+}
+
+/// Does `ty` still contain an unresolved type parameter/inference var?
+fn ty_has_param(ty: &Type) -> bool {
+    match ty {
+        Type::Param(_) | Type::Var(_) => true,
+        Type::Array(t) | Type::Option(t) | Type::Ref(t) | Type::Ptr(t) => ty_has_param(t),
+        Type::Result(a, b) => ty_has_param(a) || ty_has_param(b),
+        Type::Tuple(ts) | Type::Fn(ts, _) => ts.iter().any(ty_has_param),
+        Type::Fn(_, r) => ty_has_param(r),
+        _ => false,
+    }
+}
+
+/// Substitute `Type::Param(name)` occurrences using `map`.
+fn subst_ty(ty: &Type, map: &HashMap<String, Type>) -> Type {
+    match ty {
+        Type::Param(n) => map.get(n).cloned().unwrap_or_else(|| ty.clone()),
+        Type::Array(t) => Type::Array(Box::new(subst_ty(t, map))),
+        Type::Tuple(ts) => Type::Tuple(ts.iter().map(|t| subst_ty(t, map)).collect()),
+        Type::Option(t) => Type::Option(Box::new(subst_ty(t, map))),
+        Type::Result(a, b) => Type::Result(
+            Box::new(subst_ty(a, map)),
+            Box::new(subst_ty(b, map)),
+        ),
+        Type::Fn(ps, r) => Type::Fn(
+            ps.iter().map(|t| subst_ty(t, map)).collect(),
+            Box::new(subst_ty(r, map)),
+        ),
+        Type::Ref(t) => Type::Ref(Box::new(subst_ty(t, map))),
+        Type::Ptr(t) => Type::Ptr(Box::new(subst_ty(t, map))),
+        other => other.clone(),
+    }
+}
+
+/// Unify a generic parameter type `pat` with a concrete argument type
+/// `act`, recording bindings for `Type::Param` names.
+fn unify_param(pat: &Type, act: &Type, map: &mut HashMap<String, Type>) {
+    match (pat, act) {
+        (Type::Param(n), t) => {
+            map.entry(n.clone()).or_insert_with(|| t.clone());
+        }
+        (Type::Array(a), Type::Array(b)) => unify_param(a, b, map),
+        (Type::Option(a), Type::Option(b)) => unify_param(a, b, map),
+        (Type::Result(a1, b1), Type::Result(a2, b2)) => {
+            unify_param(a1, a2, map);
+            unify_param(b1, b2, map);
+        }
+        (Type::Tuple(xs), Type::Tuple(ys)) => {
+            for (x, y) in xs.iter().zip(ys.iter()) {
+                unify_param(x, y, map);
+            }
+        }
+        (Type::Fn(p1, r1), Type::Fn(p2, r2)) => {
+            for (x, y) in p1.iter().zip(p2.iter()) {
+                unify_param(x, y, map);
+            }
+            unify_param(r1, r2, map);
+        }
+        (Type::Ref(a), Type::Ref(b)) | (Type::Ptr(a), Type::Ptr(b)) => unify_param(a, b, map),
+        _ => {}
+    }
+}
+
+/// Apply `subst` to every type carried by a typed AST node.
+fn subst_expr_ty(e: &mut TExpr, map: &HashMap<String, Type>) {
+    visit_exprs_mut(e, &mut |x| {
+        x.ty = subst_ty(&x.ty, map);
+        match &mut x.kind {
+            TExprKind::Cast { ty, .. } => *ty = subst_ty(ty, map),
+            TExprKind::Sizeof(t) => *t = subst_ty(t, map),
+            _ => {}
+        }
+    });
+}
+
+fn subst_block_ty(b: &mut TBlock, map: &HashMap<String, Type>) {
+    for s in &mut b.stmts {
+        subst_stmt_ty(s, map);
+    }
+}
+
+fn subst_stmt_ty(s: &mut TStmt, map: &HashMap<String, Type>) {
+    match &mut s.kind {
+        TStmtKind::Let { ty, init, .. } => {
+            *ty = subst_ty(ty, map);
+            if let Some(i) = init {
+                subst_expr_ty(i, map);
+            }
+        }
+        TStmtKind::Assign { target, value, .. } => {
+            subst_expr_ty(target, map);
+            subst_expr_ty(value, map);
+        }
+        TStmtKind::Expr(e) => subst_expr_ty(e, map),
+        TStmtKind::If { cond, then, else_ } => {
+            subst_expr_ty(cond, map);
+            subst_block_ty(then, map);
+            if let Some(el) = else_ {
+                match el {
+                    TElse::Block(b) => subst_block_ty(b, map),
+                    TElse::If(st) => subst_stmt_ty(st, map),
+                }
+            }
+        }
+        TStmtKind::While { cond, body } => {
+            subst_expr_ty(cond, map);
+            subst_block_ty(body, map);
+        }
+        TStmtKind::For {
+            var_ty, iter, body, ..
+        } => {
+            *var_ty = subst_ty(var_ty, map);
+            subst_expr_ty(iter, map);
+            subst_block_ty(body, map);
+        }
+        TStmtKind::Loop { body } => subst_block_ty(body, map),
+        TStmtKind::Return(e) => {
+            if let Some(x) = e {
+                subst_expr_ty(x, map);
+            }
+        }
+        TStmtKind::Match {
+            scrutinee,
+            scrut_ty,
+            arms,
+        } => {
+            subst_expr_ty(scrutinee, map);
+            *scrut_ty = subst_ty(scrut_ty, map);
+            for a in arms {
+                subst_pat_ty(&mut a.pat, map);
+                if let Some(g) = &mut a.guard {
+                    subst_expr_ty(g, map);
+                }
+                subst_block_ty(&mut a.body, map);
+            }
+        }
+        TStmtKind::Block(b) => subst_block_ty(b, map),
+        TStmtKind::Defer(e) => subst_expr_ty(e, map),
+        _ => {}
+    }
+}
+
+fn subst_pat_ty(p: &mut TPat, map: &HashMap<String, Type>) {
+    match p {
+        TPat::Bind { ty, .. } => *ty = subst_ty(ty, map),
+        TPat::Tuple(ps) => ps.iter_mut().for_each(|x| subst_pat_ty(x, map)),
+        TPat::Struct { fields, .. } => {
+            fields.iter_mut().for_each(|(_, x)| subst_pat_ty(x, map))
+        }
+        TPat::Enum { fields, .. } => fields.iter_mut().for_each(|x| subst_pat_ty(x, map)),
+        TPat::Or(ps) => ps.iter_mut().for_each(|x| subst_pat_ty(x, map)),
+        TPat::Range(lo, hi) => {
+            for e in lo.iter_mut().chain(hi.iter_mut()) {
+                subst_expr_ty(e, map);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn subst_expr_full(e: &mut TExpr, map: &HashMap<String, Type>) {
+    subst_expr_ty(e, map);
+    match &mut e.kind {
+        TExprKind::Unary { expr, .. } => subst_expr_full(expr, map),
+        TExprKind::Binary { lhs, rhs, .. } => {
+            subst_expr_full(lhs, map);
+            subst_expr_full(rhs, map);
+        }
+        TExprKind::Call { func, args, .. } => {
+            subst_expr_full(func, map);
+            for a in args {
+                subst_expr_full(a, map);
+            }
+        }
+        TExprKind::MethodCall { recv, args, .. } => {
+            subst_expr_full(recv, map);
+            for a in args {
+                subst_expr_full(a, map);
+            }
+        }
+        TExprKind::Field { recv, .. } => subst_expr_full(recv, map),
+        TExprKind::Index { recv, index } => {
+            subst_expr_full(recv, map);
+            subst_expr_full(index, map);
+        }
+        TExprKind::Slice {
+            recv, start, end, ..
+        } => {
+            subst_expr_full(recv, map);
+            if let Some(s) = start {
+                subst_expr_full(s, map);
+            }
+            if let Some(en) = end {
+                subst_expr_full(en, map);
+            }
+        }
+        TExprKind::ArrayLit(items) | TExprKind::TupleLit(items) => {
+            for i in items {
+                subst_expr_full(i, map);
+            }
+        }
+        TExprKind::StructLit { fields, .. } => {
+            for (_, fe) in fields {
+                subst_expr_full(fe, map);
+            }
+        }
+        TExprKind::EnumLit { args, .. } | TExprKind::New { args, .. } => {
+            for a in args {
+                subst_expr_full(a, map);
+            }
+        }
+        TExprKind::Closure { env, .. } => {
+            for e2 in env {
+                subst_expr_full(e2, map);
+            }
+        }
+        TExprKind::Block { block, tail } => {
+            subst_block_ty(block, map);
+            if let Some(t) = tail {
+                subst_expr_full(t, map);
+            }
+        }
+        TExprKind::IfExpr { cond, then, else_ } => {
+            subst_expr_full(cond, map);
+            subst_expr_full(then, map);
+            subst_expr_full(else_, map);
+        }
+        TExprKind::MatchExpr { scrutinee, arms } => {
+            subst_expr_full(scrutinee, map);
+            for a in arms {
+                subst_pat_ty(&mut a.pat, map);
+                if let Some(g) = &mut a.guard {
+                    subst_expr_full(g, map);
+                }
+                subst_block_ty(&mut a.body, map);
+            }
+        }
+        TExprKind::Try(inner) | TExprKind::Await(inner) | TExprKind::Typeof(inner) => {
+            subst_expr_full(inner, map)
+        }
+        TExprKind::Range { start, end, .. } => {
+            subst_expr_full(start, map);
+            subst_expr_full(end, map);
+        }
+        TExprKind::InterpStr { parts } => {
+            for p in parts {
+                if let InterpPart::Expr(e2) = p {
+                    subst_expr_full(e2, map);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Visit every TExpr in a function body (mutable), calling `f` on each.
+fn visit_exprs_mut(e: &mut TExpr, f: &mut impl FnMut(&mut TExpr)) {
+    f(e);
+    match &mut e.kind {
+        TExprKind::Unary { expr, .. } => visit_exprs_mut(expr, f),
+        TExprKind::Binary { lhs, rhs, .. } => {
+            visit_exprs_mut(lhs, f);
+            visit_exprs_mut(rhs, f);
+        }
+        TExprKind::Call { func, args, .. } => {
+            visit_exprs_mut(func, f);
+            for a in args {
+                visit_exprs_mut(a, f);
+            }
+        }
+        TExprKind::MethodCall { recv, args, .. } => {
+            visit_exprs_mut(recv, f);
+            for a in args {
+                visit_exprs_mut(a, f);
+            }
+        }
+        TExprKind::Field { recv, .. } => visit_exprs_mut(recv, f),
+        TExprKind::Index { recv, index } => {
+            visit_exprs_mut(recv, f);
+            visit_exprs_mut(index, f);
+        }
+        TExprKind::Slice {
+            recv, start, end, ..
+        } => {
+            visit_exprs_mut(recv, f);
+            if let Some(s) = start {
+                visit_exprs_mut(s, f);
+            }
+            if let Some(en) = end {
+                visit_exprs_mut(en, f);
+            }
+        }
+        TExprKind::ArrayLit(items) | TExprKind::TupleLit(items) => {
+            for i in items {
+                visit_exprs_mut(i, f);
+            }
+        }
+        TExprKind::StructLit { fields, .. } => {
+            for (_, fe) in fields {
+                visit_exprs_mut(fe, f);
+            }
+        }
+        TExprKind::EnumLit { args, .. } | TExprKind::New { args, .. } => {
+            for a in args {
+                visit_exprs_mut(a, f);
+            }
+        }
+        TExprKind::Closure { env, .. } => {
+            for e2 in env {
+                visit_exprs_mut(e2, f);
+            }
+        }
+        TExprKind::Block { block, tail } => {
+            visit_block_exprs_mut(block, f);
+            if let Some(t) = tail {
+                visit_exprs_mut(t, f);
+            }
+        }
+        TExprKind::IfExpr { cond, then, else_ } => {
+            visit_exprs_mut(cond, f);
+            visit_exprs_mut(then, f);
+            visit_exprs_mut(else_, f);
+        }
+        TExprKind::MatchExpr { scrutinee, arms } => {
+            visit_exprs_mut(scrutinee, f);
+            for a in arms {
+                if let Some(g) = &mut a.guard {
+                    visit_exprs_mut(g, f);
+                }
+                visit_block_exprs_mut(&mut a.body, f);
+                for p in [&mut a.pat] {
+                    visit_pat_exprs_mut(p, f);
+                }
+            }
+        }
+        TExprKind::Try(inner) | TExprKind::Await(inner) | TExprKind::Typeof(inner) => {
+            visit_exprs_mut(inner, f)
+        }
+        TExprKind::Cast { expr, .. } => visit_exprs_mut(expr, f),
+        TExprKind::Range { start, end, .. } => {
+            visit_exprs_mut(start, f);
+            visit_exprs_mut(end, f);
+        }
+        TExprKind::InterpStr { parts } => {
+            for p in parts {
+                if let InterpPart::Expr(e2) = p {
+                    visit_exprs_mut(e2, f);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn visit_block_exprs_mut(b: &mut TBlock, f: &mut impl FnMut(&mut TExpr)) {
+    for s in &mut b.stmts {
+        visit_stmt_exprs_mut(s, f);
+    }
+}
+
+fn visit_stmt_exprs_mut(s: &mut TStmt, f: &mut impl FnMut(&mut TExpr)) {
+    match &mut s.kind {
+        TStmtKind::Let { init, .. } => {
+            if let Some(i) = init {
+                visit_exprs_mut(i, f);
+            }
+        }
+        TStmtKind::Assign { target, value, .. } => {
+            visit_exprs_mut(target, f);
+            visit_exprs_mut(value, f);
+        }
+        TStmtKind::Expr(e) => visit_exprs_mut(e, f),
+        TStmtKind::If { cond, then, else_ } => {
+            visit_exprs_mut(cond, f);
+            visit_block_exprs_mut(then, f);
+            if let Some(el) = else_ {
+                match el {
+                    TElse::Block(b) => visit_block_exprs_mut(b, f),
+                    TElse::If(st) => visit_stmt_exprs_mut(st, f),
+                }
+            }
+        }
+        TStmtKind::While { cond, body } => {
+            visit_exprs_mut(cond, f);
+            visit_block_exprs_mut(body, f);
+        }
+        TStmtKind::For { iter, body, .. } => {
+            visit_exprs_mut(iter, f);
+            visit_block_exprs_mut(body, f);
+        }
+        TStmtKind::Loop { body } => visit_block_exprs_mut(body, f),
+        TStmtKind::Return(e) => {
+            if let Some(x) = e {
+                visit_exprs_mut(x, f);
+            }
+        }
+        TStmtKind::Match {
+            scrutinee, arms, ..
+        } => {
+            visit_exprs_mut(scrutinee, f);
+            for a in arms {
+                if let Some(g) = &mut a.guard {
+                    visit_exprs_mut(g, f);
+                }
+                visit_block_exprs_mut(&mut a.body, f);
+                visit_pat_exprs_mut(&mut a.pat, f);
+            }
+        }
+        TStmtKind::Block(b) => visit_block_exprs_mut(b, f),
+        TStmtKind::Defer(e) => visit_exprs_mut(e, f),
+        _ => {}
+    }
+}
+
+fn visit_pat_exprs_mut(p: &mut TPat, f: &mut impl FnMut(&mut TExpr)) {
+    match p {
+        TPat::Tuple(ps) => ps.iter_mut().for_each(|x| visit_pat_exprs_mut(x, f)),
+        TPat::Struct { fields, .. } => {
+            fields.iter_mut().for_each(|(_, x)| visit_pat_exprs_mut(x, f))
+        }
+        TPat::Enum { fields, .. } => fields.iter_mut().for_each(|x| visit_pat_exprs_mut(x, f)),
+        TPat::Or(ps) => ps.iter_mut().for_each(|x| visit_pat_exprs_mut(x, f)),
+        TPat::Range(lo, hi) => {
+            for e in lo.iter_mut().chain(hi.iter_mut()) {
+                visit_exprs_mut(e, f);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Monomorphize generic functions: for every call to a function whose
+/// signature has type parameters, infer the concrete type arguments and
+/// emit a specialized copy of the function body. Both backends consume the
+/// resulting `TProgram`, so they get monomorphized code for free.
+pub fn monomorphize(prog: &mut TProgram) {
+    // Snapshot of all function bodies for cloning callee definitions.
+    let mut snapshot: Vec<TFunc> = Vec::new();
+    let mut sig_to_snap: HashMap<usize, usize> = HashMap::new();
+    for m in &prog.modules {
+        for it in &m.items {
+            if let TItem::Func(f) = it {
+                if f.sig_index != usize::MAX {
+                    sig_to_snap.insert(f.sig_index, snapshot.len());
+                }
+                snapshot.push(f.clone());
+            }
+        }
+    }
+    let syn_base = snapshot.len();
+    for f in &prog.synthetic_funcs {
+        if f.sig_index != usize::MAX {
+            sig_to_snap.insert(f.sig_index, snapshot.len());
+        }
+        snapshot.push(f.clone());
+    }
+    let _ = syn_base;
+
+    // Worklist of function locations to scan for generic calls.
+    let mut queue: Vec<FuncLoc> = Vec::new();
+    for (mi, m) in prog.modules.iter().enumerate() {
+        for (ii, it) in m.items.iter().enumerate() {
+            if matches!(it, TItem::Func(_)) {
+                queue.push(FuncLoc::Mod(mi, ii));
+            }
+        }
+    }
+    for i in 0..prog.synthetic_funcs.len() {
+        queue.push(FuncLoc::Syn(i));
+    }
+
+    // (generic sig index, concrete type args rendered) -> new sig index
+    let mut instances: HashMap<(usize, String), usize> = HashMap::new();
+    let mut qi = 0;
+    let mut guard = 0usize;
+    while qi < queue.len() {
+        guard += 1;
+        if guard > 100_000 {
+            break; // pathological recursion guard
+        }
+        let loc = queue[qi];
+        qi += 1;
+        // Skip functions that are themselves still generic — their bodies
+        // are unreachable after instantiation anyway.
+        let is_generic = prog_func_at(prog, loc)
+            .map(|f| !f.type_params.is_empty())
+            .unwrap_or(true);
+        if is_generic {
+            continue;
+        }
+        // Take the function out so we can push new synthetic funcs while
+        // walking its body; it is put back at the end of the iteration.
+        let mut tf = match loc {
+            FuncLoc::Mod(mi, ii) => match &mut prog.modules[mi].items[ii] {
+                TItem::Func(f) => std::mem::replace(f, dummy_tfunc()),
+                _ => continue,
+            },
+            FuncLoc::Syn(i) => std::mem::replace(&mut prog.synthetic_funcs[i], dummy_tfunc()),
+        };
+        // Walk all exprs in the body, resolving generic calls to concrete
+        // monomorphized instances.
+        for st in &mut tf.body.stmts {
+            visit_stmt_exprs_mut(st, &mut |e| {
+                let (sig_idx, arg_tys, recv_ty) = match &e.kind {
+                    TExprKind::Call { args, func_sig, .. } => (
+                        *func_sig,
+                        args.iter().map(|a| a.ty.clone()).collect::<Vec<_>>(),
+                        None,
+                    ),
+                    TExprKind::MethodCall {
+                        recv,
+                        args,
+                        func_sig,
+                        ..
+                    } => (
+                        *func_sig,
+                        args.iter().map(|a| a.ty.clone()).collect::<Vec<_>>(),
+                        Some(recv.ty.clone()),
+                    ),
+                    _ => return,
+                };
+                if sig_idx == usize::MAX {
+                    return;
+                }
+                let Some(sig) = prog.registry.funcs.get(sig_idx).cloned() else {
+                    return;
+                };
+                if sig.type_params.is_empty() {
+                    return;
+                }
+                if std::env::var("ZDEBUG_MONO").is_ok() {
+                    eprintln!("[mono] call to generic sig {} '{}' args={:?}", sig_idx, sig.name, arg_tys.iter().map(|t| t.display(&prog.registry)).collect::<Vec<_>>());
+                }
+                // Infer type arguments.
+                let mut map: HashMap<String, Type> = HashMap::new();
+                if let Some(rt) = &recv_ty {
+                    if let Some(pt) = sig.params.first() {
+                        unify_param(&pt.1, rt, &mut map);
+                    }
+                    for (p, a) in sig.params.iter().skip(1).zip(arg_tys.iter()) {
+                        unify_param(&p.1, a, &mut map);
+                    }
+                } else {
+                    for (p, a) in sig.params.iter().zip(arg_tys.iter()) {
+                        unify_param(&p.1, a, &mut map);
+                    }
+                }
+                let tys: Vec<Type> = sig
+                    .type_params
+                    .iter()
+                    .map(|n| map.get(n).cloned().unwrap_or(Type::Dyn))
+                    .collect();
+                // Skip if any type argument is still generic/dynamic-erased.
+                if tys.iter().any(|t| ty_has_param(t)) {
+                    return;
+                }
+                let tys_key = tys
+                    .iter()
+                    .map(|t| t.display(&prog.registry))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let key = (sig_idx, tys_key.clone());
+                let new_si = match instances.get(&key) {
+                    Some(&si) => si,
+                    None => {
+                        // Build the specialized signature + body.
+                        let Some(snap_idx) = sig_to_snap.get(&sig_idx).copied() else {
+                            return;
+                        };
+                        let base = snapshot[snap_idx].clone();
+                        let subst: HashMap<String, Type> = sig
+                            .type_params
+                            .iter()
+                            .cloned()
+                            .zip(tys.iter().cloned())
+                            .collect();
+                        let mangled = format!("{}<{}>", sig.name, tys_key);
+                        let mut new_sig = sig.clone();
+                        new_sig.name = mangled.clone();
+                        new_sig.type_params = vec![];
+                        new_sig.params = new_sig
+                            .params
+                            .iter()
+                            .map(|(n, t)| (n.clone(), subst_ty(t, &subst)))
+                            .collect();
+                        new_sig.ret = subst_ty(&new_sig.ret, &subst);
+                        let new_si = prog.registry.funcs.len();
+                        prog.registry.funcs.push(new_sig);
+                        let mut ntf = base;
+                        ntf.name = mangled.clone();
+                        ntf.full_name = format!("{}.{}", ntf.module, mangled);
+                        ntf.type_params = vec![];
+                        for p in &mut ntf.params {
+                            p.ty = subst_ty(&p.ty, &subst);
+                        }
+                        ntf.ret = subst_ty(&ntf.ret, &subst);
+                        ntf.sig_index = new_si;
+                        subst_block_ty(&mut ntf.body, &subst);
+                        // Resolve field accesses and deferred dynamic
+                        // method calls that were emitted while the receiver
+                        // had a generic parameter type.
+                        for st in &mut ntf.body.stmts {
+                            visit_stmt_exprs_mut(st, &mut |x| {
+                                resolve_dyn_field(x, &prog.registry);
+                                resolve_dyn_call(x, &prog.registry);
+                            });
+                        }
+                        prog.synthetic_funcs.push(ntf);
+                        if std::env::var("ZDEBUG_MONO").is_ok() {
+                            eprintln!("[mono] instantiated {} as sig {}", mangled, new_si);
+                        }
+                        let new_loc = FuncLoc::Syn(prog.synthetic_funcs.len() - 1);
+                        queue.push(new_loc);
+                        instances.insert(key.clone(), new_si);
+                        new_si
+                    }
+                };
+                // Rewrite this call site to the specialized signature,
+                // including the callee's `Global.func` sig index which the
+                // backends use to resolve the function value.
+                match &mut e.kind {
+                    TExprKind::Call { func, func_sig, .. } => {
+                        *func_sig = new_si;
+                        if let TExprKind::Global { func: f, .. } = &mut func.kind {
+                            *f = Some(new_si);
+                        }
+                    }
+                    TExprKind::MethodCall { func_sig, .. } => *func_sig = new_si,
+                    _ => {}
+                }
+            });
+        }
+        // Put the function back.
+        match loc {
+            FuncLoc::Mod(mi, ii) => {
+                if let TItem::Func(slot) = &mut prog.modules[mi].items[ii] {
+                    *slot = tf;
+                }
+            }
+            FuncLoc::Syn(i) => prog.synthetic_funcs[i] = tf,
+        }
+    }
+}
+
+/// Resolve a `Field` access that was emitted with `field == usize::MAX`
+/// (deferred because the receiver had a generic parameter type) now that
+/// substitution has made the receiver type concrete.
+fn resolve_dyn_field(e: &mut TExpr, reg: &Registry) {
+    let mut fix: Option<(usize, Type)> = None;
+    if let TExprKind::Field { recv, field, name } = &e.kind {
+        if *field == usize::MAX {
+            if let Type::Struct(sid) = &recv.ty {
+                let sfields = &reg.structs[*sid as usize].fields;
+                if let Some((idx, (_, fty))) = sfields
+                    .iter()
+                    .enumerate()
+                    .find(|(_, (n, _))| n == name)
+                {
+                    fix = Some((idx, fty.clone()));
+                }
+            }
+        }
+    }
+    if let Some((idx, fty)) = fix {
+        if let TExprKind::Field { field, .. } = &mut e.kind {
+            *field = idx;
+        }
+        e.ty = fty;
+    }
+}
+
+/// Rewrite a deferred `bm.dyn` builtin call into a static `MethodCall`
+/// when the receiver's type became concrete after substitution. This is
+/// how trait/impl methods dispatch inside monomorphized generics.
+fn resolve_dyn_call(e: &mut TExpr, reg: &Registry) {
+    let is_dyn = matches!(
+        &e.kind,
+        TExprKind::Call { func, .. }
+            if matches!(&func.kind, TExprKind::Builtin(n) if n == "bm.dyn")
+    );
+    if !is_dyn {
+        return;
+    }
+    let TExprKind::Call { args, .. } = &e.kind else { return };
+    if args.len() < 2 {
+        return;
+    }
+    let recv = args[0].clone();
+    let mname = match &args[1].kind {
+        TExprKind::Lit(TLit::Str(s)) => s.clone(),
+        _ => return,
+    };
+    let cargs = args[2..].to_vec();
+    let rty = peel_ref(&recv.ty);
+    let (id, is_struct) = match rty {
+        Type::Struct(s) => (s, true),
+        Type::Enum(s) => (s, false),
+        _ => return,
+    };
+    let methods = if is_struct {
+        &reg.structs[id as usize].methods
+    } else {
+        &reg.enums[id as usize].methods
+    };
+    let Some(&si) = methods.iter().find(|&&si| {
+        reg.funcs.get(si).map(|s| s.name == mname).unwrap_or(false)
+    }) else {
+        return;
+    };
+    let ret = reg.funcs[si].ret.clone();
+    if std::env::var("ZDEBUG_MONO").is_ok() {
+        eprintln!("[mono] dyn call '{}' on {} -> sig {}", mname, rty.display(reg), si);
+    }
+    e.kind = TExprKind::MethodCall {
+        recv: Box::new(recv),
+        method: mname,
+        args: cargs,
+        func_sig: si,
+    };
+    e.ty = ret;
+}
+
+fn dummy_tfunc() -> TFunc {
+    TFunc {
+        name: String::new(),
+        full_name: String::new(),
+        type_params: vec![],
+        params: vec![],
+        ret: Type::Void,
+        body: TBlock {
+            stmts: vec![],
+            span: Span::default(),
+        },
+        module: 0,
+        span: Span::default(),
+        doc: None,
+        is_method: false,
+        sig_index: usize::MAX,
+        slot_count: 0,
+        n_captures: 0,
+    }
+}
+
+// ===================== Ownership / borrow checking =====================
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum InitState {
+    Uninit,
+    Live,
+    Moved,
+}
+
+#[derive(Clone, Debug, Default)]
+struct BorrState {
+    /// shared borrows: (block_depth, stmt_id); stmt_id == u64::MAX means
+    /// promoted — lives until the enclosing block ends
+    shared: Vec<(u32, u64)>,
+    /// exclusive borrow
+    excl: Option<(u32, u64)>,
+}
+
+impl BorrState {
+    fn active(&self) -> bool {
+        !self.shared.is_empty() || self.excl.is_some()
+    }
+}
+
+struct OwnFn<'a> {
+    prog: &'a TProgram,
+    file_idx: usize,
+    diags: &'a mut Diagnostics,
+    /// slot -> (type, is_mut, name)
+    slots: HashMap<u32, (Type, bool, String)>,
+    init: HashMap<u32, InitState>,
+    borr: HashMap<u32, BorrState>,
+    /// current block depth / statement counter for borrow regions
+    depth: u32,
+    stmt_id: u64,
+    /// slots borrowed during the current statement (for promotion)
+    stmt_borrows: Vec<u32>,
+}
+
+fn own_err(diags: &mut Diagnostics, file: usize, span: Span, code: &str, msg: String) {
+    diags.error(Diagnostic::error(file, span, code, msg));
+}
+
+/// Run ownership/borrow checking over every function in the program.
+pub fn ownership_check(prog: &TProgram, diags: &mut Diagnostics) {
+    for m in &prog.modules {
+        for it in &m.items {
+            if let TItem::Func(f) = it {
+                own_func(prog, f, diags);
+            }
+        }
+    }
+    for f in &prog.synthetic_funcs {
+        own_func(prog, f, diags);
+    }
+}
+
+fn own_func(prog: &TProgram, f: &TFunc, diags: &mut Diagnostics) {
+    let file_idx = prog
+        .modules
+        .get(f.module)
+        .map(|m| m.file_idx)
+        .unwrap_or(0);
+    let mut oc = OwnFn {
+        prog,
+        file_idx,
+        diags,
+        slots: HashMap::new(),
+        init: HashMap::new(),
+        borr: HashMap::new(),
+        depth: 0,
+        stmt_id: 0,
+        stmt_borrows: Vec::new(),
+    };
+    // params occupy slots 0..n in declaration order
+    for (i, p) in f.params.iter().enumerate() {
+        oc.slots
+            .insert(i as u32, (p.ty.clone(), p.is_mut, p.name.clone()));
+        oc.init.insert(i as u32, InitState::Live);
+    }
+    // collect all binding slots in the body
+    collect_bindings(&f.body, &mut oc.slots, &mut oc.init);
+    oc.block(&f.body);
+}
+
+fn collect_bindings(b: &TBlock, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+    for s in &b.stmts {
+        match &s.kind {
+            TStmtKind::Let {
+                name,
+                ty,
+                init: ie,
+                is_mut,
+                slot,
+                ..
+            } => {
+                slots.insert(*slot, (ty.clone(), *is_mut, name.clone()));
+                init.insert(
+                    *slot,
+                    if ie.is_some() {
+                        InitState::Live
+                    } else {
+                        InitState::Uninit
+                    },
+                );
+            }
+            TStmtKind::For {
+                var,
+                var_ty,
+                var_slot,
+                ..
+            } => {
+                slots.insert(*var_slot, (var_ty.clone(), true, var.clone()));
+                init.insert(*var_slot, InitState::Live);
+            }
+            TStmtKind::If { then, else_, .. } => {
+                collect_bindings(then, slots, init);
+                if let Some(el) = else_ {
+                    match el {
+                        TElse::Block(b2) => collect_bindings(b2, slots, init),
+                        TElse::If(st) => collect_stmt_bindings(st, slots, init),
+                    }
+                }
+            }
+            TStmtKind::While { body, .. } | TStmtKind::Loop { body } => {
+                collect_bindings(body, slots, init)
+            }
+            TStmtKind::Match { arms, .. } => {
+                for a in arms {
+                    collect_pat_binds(&a.pat, slots, init);
+                    collect_bindings(&a.body, slots, init);
+                }
+            }
+            TStmtKind::Block(b2) => collect_bindings(b2, slots, init),
+            _ => {}
+        }
+        collect_stmt_exprs(s, slots, init);
+    }
+}
+
+/// Scan a statement's expressions for nested blocks/matches that declare
+/// bindings (block expressions, match expressions).
+fn collect_stmt_exprs(s: &TStmt, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+    match &s.kind {
+        TStmtKind::Let { init: ie, .. } => {
+            if let Some(i) = ie {
+                collect_expr_bindings(i, slots, init);
+            }
+        }
+        TStmtKind::Assign { target, value, .. } => {
+            collect_expr_bindings(target, slots, init);
+            collect_expr_bindings(value, slots, init);
+        }
+        TStmtKind::Expr(e) | TStmtKind::Defer(e) => collect_expr_bindings(e, slots, init),
+        TStmtKind::If { cond, .. } | TStmtKind::While { cond, .. } => {
+            collect_expr_bindings(cond, slots, init)
+        }
+        TStmtKind::For { iter, .. } => collect_expr_bindings(iter, slots, init),
+        TStmtKind::Return(Some(e)) => collect_expr_bindings(e, slots, init),
+        TStmtKind::Match { scrutinee, arms, .. } => {
+            collect_expr_bindings(scrutinee, slots, init);
+            for a in arms {
+                if let Some(g) = &a.guard {
+                    collect_expr_bindings(g, slots, init);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_expr_bindings(e: &TExpr, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+    match &e.kind {
+        TExprKind::Block { block, tail } => {
+            collect_bindings(block, slots, init);
+            if let Some(t) = tail {
+                collect_expr_bindings(t, slots, init);
+            }
+        }
+        TExprKind::MatchExpr { scrutinee, arms } => {
+            collect_expr_bindings(scrutinee, slots, init);
+            for a in arms {
+                if let Some(g) = &a.guard {
+                    collect_expr_bindings(g, slots, init);
+                }
+                collect_bindings(&a.body, slots, init);
+            }
+        }
+        TExprKind::IfExpr { cond, then, else_ } => {
+            collect_expr_bindings(cond, slots, init);
+            collect_expr_bindings(then, slots, init);
+            collect_expr_bindings(else_, slots, init);
+        }
+        TExprKind::Unary { expr, .. } | TExprKind::Try(expr) | TExprKind::Await(expr)
+        | TExprKind::Cast { expr, .. } | TExprKind::Typeof(expr) => {
+            collect_expr_bindings(expr, slots, init)
+        }
+        TExprKind::Binary { lhs, rhs, .. } => {
+            collect_expr_bindings(lhs, slots, init);
+            collect_expr_bindings(rhs, slots, init);
+        }
+        TExprKind::Call { func, args, .. } => {
+            collect_expr_bindings(func, slots, init);
+            for a in args {
+                collect_expr_bindings(a, slots, init);
+            }
+        }
+        TExprKind::MethodCall { recv, args, .. } => {
+            collect_expr_bindings(recv, slots, init);
+            for a in args {
+                collect_expr_bindings(a, slots, init);
+            }
+        }
+        TExprKind::Field { recv, .. } => collect_expr_bindings(recv, slots, init),
+        TExprKind::Index { recv, index } => {
+            collect_expr_bindings(recv, slots, init);
+            collect_expr_bindings(index, slots, init);
+        }
+        TExprKind::Slice { recv, start, end, .. } => {
+            collect_expr_bindings(recv, slots, init);
+            if let Some(s) = start {
+                collect_expr_bindings(s, slots, init);
+            }
+            if let Some(en) = end {
+                collect_expr_bindings(en, slots, init);
+            }
+        }
+        TExprKind::ArrayLit(items) | TExprKind::TupleLit(items) => {
+            for i in items {
+                collect_expr_bindings(i, slots, init);
+            }
+        }
+        TExprKind::StructLit { fields, .. } => {
+            for (_, fe) in fields {
+                collect_expr_bindings(fe, slots, init);
+            }
+        }
+        TExprKind::EnumLit { args, .. } | TExprKind::New { args, .. } => {
+            for a in args {
+                collect_expr_bindings(a, slots, init);
+            }
+        }
+        TExprKind::Closure { env, .. } => {
+            for e2 in env {
+                collect_expr_bindings(e2, slots, init);
+            }
+        }
+        TExprKind::Range { start, end, .. } => {
+            collect_expr_bindings(start, slots, init);
+            collect_expr_bindings(end, slots, init);
+        }
+        TExprKind::InterpStr { parts } => {
+            for p in parts {
+                if let InterpPart::Expr(e2) = p {
+                    collect_expr_bindings(e2, slots, init);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_stmt_bindings(s: &TStmt, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+    match &s.kind {
+        TStmtKind::If { then, else_, .. } => {
+            collect_bindings(then, slots, init);
+            if let Some(el) = else_ {
+                match el {
+                    TElse::Block(b) => collect_bindings(b, slots, init),
+                    TElse::If(st) => collect_stmt_bindings(st, slots, init),
+                }
+            }
+        }
+        TStmtKind::While { body, .. } | TStmtKind::Loop { body } => {
+            collect_bindings(body, slots, init)
+        }
+        TStmtKind::Match { arms, .. } => {
+            for a in arms {
+                collect_pat_binds(&a.pat, slots, init);
+                collect_bindings(&a.body, slots, init);
+            }
+        }
+        TStmtKind::Block(b) => collect_bindings(b, slots, init),
+        _ => {}
+    }
+    collect_stmt_exprs(s, slots, init);
+}
+
+fn collect_pat_binds(p: &TPat, slots: &mut HashMap<u32, (Type, bool, String)>, init: &mut HashMap<u32, InitState>) {
+    match p {
+        TPat::Bind { name, ty, slot } => {
+            slots.insert(*slot, (ty.clone(), false, name.clone()));
+            init.insert(*slot, InitState::Live);
+        }
+        TPat::Tuple(ps) => ps.iter().for_each(|x| collect_pat_binds(x, slots, init)),
+        TPat::Struct { fields, .. } => {
+            fields.iter().for_each(|(_, x)| collect_pat_binds(x, slots, init))
+        }
+        TPat::Enum { fields, .. } => {
+            fields.iter().for_each(|x| collect_pat_binds(x, slots, init))
+        }
+        TPat::Or(ps) => ps.iter().for_each(|x| collect_pat_binds(x, slots, init)),
+        _ => {}
+    }
+}
+
+impl<'a> OwnFn<'a> {
+    fn borr_active(&self, slot: u32) -> bool {
+        self.borr.get(&slot).map(|b| b.active()).unwrap_or(false)
+    }
+
+    /// Read (borrow) a slot's value.
+    fn read(&mut self, slot: u32, span: Span) {
+        match self.init.get(&slot).copied().unwrap_or(InitState::Uninit) {
+            InitState::Moved => own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0503",
+                format!(
+                    "use of moved value `{}`",
+                    self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default()
+                ),
+            ),
+            InitState::Uninit => own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0504",
+                format!(
+                    "use of possibly-uninitialized variable `{}`",
+                    self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default()
+                ),
+            ),
+            InitState::Live => {}
+        }
+    }
+
+    /// Move (consume) a slot's value.
+    fn consume(&mut self, slot: u32, span: Span) {
+        let st = self.init.get(&slot).copied().unwrap_or(InitState::Uninit);
+        match st {
+            InitState::Moved => own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0503",
+                format!(
+                    "use of moved value `{}`",
+                    self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default()
+                ),
+            ),
+            InitState::Uninit => own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0504",
+                format!(
+                    "use of possibly-uninitialized variable `{}`",
+                    self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default()
+                ),
+            ),
+            InitState::Live => {
+                let name = self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default();
+                if self.borr_active(slot) {
+                    own_err(
+                        self.diags,
+                        self.file_idx,
+                        span,
+                        "Z0505",
+                        format!("cannot move out of `{}` because it is borrowed", name),
+                    );
+                    return;
+                }
+                // Zedora values are shared references at runtime (Rc/GC
+                // style), so "moving" a value never invalidates the source —
+                // there is no unique ownership to enforce. Uses are tracked
+                // for definite-assignment and borrow conflicts only.
+                let _ = name;
+            }
+        }
+    }
+
+    /// Record a shared borrow of `slot` (from `&x`).
+    fn borrow_shared(&mut self, slot: u32, span: Span) {
+        match self.init.get(&slot).copied().unwrap_or(InitState::Uninit) {
+            InitState::Moved => own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0503",
+                format!("cannot borrow moved value `{}`", slot),
+            ),
+            InitState::Uninit => own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0504",
+                format!("cannot borrow possibly-uninitialized variable `{}`", slot),
+            ),
+            InitState::Live => {}
+        }
+        let b = self.borr.entry(slot).or_default();
+        if b.excl.is_some() {
+            own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0506",
+                format!("cannot borrow `{}` as shared because it is mutably borrowed", slot),
+            );
+            return;
+        }
+        b.shared.push((self.depth, self.stmt_id));
+        self.stmt_borrows.push(slot);
+    }
+
+    /// Check that `slot` may be assigned to (mutable, initialized-or-movable,
+    /// not borrowed).
+    fn check_assignable_slot(&mut self, slot: u32, span: Span) {
+        let name = self.slots.get(&slot).map(|s| s.2.clone()).unwrap_or_default();
+        let is_mut = self.slots.get(&slot).map(|s| s.1).unwrap_or(false);
+        let st = self.init.get(&slot).copied().unwrap_or(InitState::Uninit);
+        if st == InitState::Moved {
+            own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0507",
+                format!("cannot assign to moved value `{}`", name),
+            );
+            return;
+        }
+        if self.borr_active(slot) {
+            own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0508",
+                format!("cannot assign to `{}` because it is borrowed", name),
+            );
+            return;
+        }
+        if st == InitState::Live && !is_mut {
+            own_err(
+                self.diags,
+                self.file_idx,
+                span,
+                "Z0509",
+                format!("cannot assign to immutable variable `{}`", name),
+            );
+        }
+    }
+
+    /// Process a block; returns early on diverging statements.
+    fn block(&mut self, b: &TBlock) {
+        self.depth += 1;
+        let saved_stmt = self.stmt_id;
+        for s in &b.stmts {
+            self.stmt_id += 1;
+            self.stmt_borrows.clear();
+            let diverge = self.stmt(s);
+            self.end_stmt();
+            if diverge {
+                break;
+            }
+        }
+        // borrows created inside this block die with it
+        self.depth -= 1;
+        self.borr.retain(|_, bs| {
+            bs.shared.retain(|&(d, _)| d < self.depth + 1);
+            if let Some((d, _)) = bs.excl {
+                if d >= self.depth + 1 {
+                    bs.excl = None;
+                }
+            }
+            bs.active()
+        });
+        self.stmt_id = saved_stmt;
+    }
+
+    /// End-of-statement borrow bookkeeping: temporary borrows (not promoted
+    /// by a `let r = &x` binding) are released.
+    fn end_stmt(&mut self) {
+        // stmt_borrows were already consumed by promotion logic in stmt();
+        // anything left with stmt_id == current and not promoted is dropped.
+        let cur = self.stmt_id;
+        self.borr.retain(|_, bs| {
+            bs.shared.retain(|&(_, sid)| sid == u64::MAX || sid != cur);
+            if let Some((_, sid)) = bs.excl {
+                if sid == cur {
+                    bs.excl = None;
+                }
+            }
+            bs.active()
+        });
+    }
+
+    /// Returns true if the statement diverges (return/break/continue).
+    fn stmt(&mut self, s: &TStmt) -> bool {
+        match &s.kind {
+            TStmtKind::Let {
+                ty,
+                init,
+                slot,
+                ..
+            } => {
+                if let Some(i) = init {
+                    self.expr_move(i);
+                }
+                // `let r = &x` promotes the borrow to the block's lifetime
+                let promote = matches!(ty, Type::Ref(_)) && !self.stmt_borrows.is_empty();
+                if promote {
+                    for &sl in &self.stmt_borrows {
+                        if let Some(b) = self.borr.get_mut(&sl) {
+                            for e in b.shared.iter_mut() {
+                                if e.1 == self.stmt_id {
+                                    e.1 = u64::MAX;
+                                }
+                            }
+                        }
+                    }
+                }
+                let _ = slot;
+                false
+            }
+            TStmtKind::Assign { target, op, value } => {
+                self.expr_move(value);
+                match &target.kind {
+                    TExprKind::Var { slot, .. } => {
+                        if op.is_some() {
+                            self.read(*slot, target.span);
+                        }
+                        self.check_assignable_slot(*slot, target.span);
+                        if self.init.get(slot) == Some(&InitState::Uninit) {
+                            self.init.insert(*slot, InitState::Live);
+                        } else if self.init.get(slot) == Some(&InitState::Moved) {
+                            self.init.insert(*slot, InitState::Live);
+                        }
+                    }
+                    _ => {
+                        // field/index assign: evaluate place exprs, then check
+                        // the root variable
+                        self.expr_read(target);
+                        if let Some(rs) = root_slot(target) {
+                            self.check_assignable_slot(rs, target.span);
+                        }
+                    }
+                }
+                false
+            }
+            TStmtKind::Expr(e) => {
+                self.expr_read(e);
+                false
+            }
+            TStmtKind::If { cond, then, else_ } => {
+                self.expr_read(cond);
+                let saved = self.clone_state();
+                self.block(then);
+                let then_st = self.clone_state();
+                self.restore_state(saved);
+                match else_ {
+                    Some(TElse::Block(b)) => {
+                        self.block(b);
+                    }
+                    Some(TElse::If(st)) => {
+                        // else-if is a statement; approximate with a block
+                        let fake = TBlock {
+                            stmts: vec![(**st).clone()],
+                            span: st.span,
+                        };
+                        self.block(&fake);
+                    }
+                    None => {}
+                }
+                let else_st = self.clone_state();
+                self.restore_state(then_st);
+                self.join_state(&else_st);
+                false
+            }
+            TStmtKind::While { cond, body } => {
+                self.expr_read(cond);
+                self.loop_body(body, false);
+                false
+            }
+            TStmtKind::For {
+                iter, body, var_slot, ..
+            } => {
+                self.expr_read(iter);
+                self.init.insert(*var_slot, InitState::Live);
+                // two passes: second catches move-then-use-next-iteration
+                let entry = self.clone_state();
+                self.loop_body(body, true);
+                let e1 = self.clone_state();
+                self.restore_state(entry);
+                self.init.insert(*var_slot, InitState::Live);
+                self.loop_body(body, true);
+                let _ = e1;
+                false
+            }
+            TStmtKind::Loop { body } => {
+                self.loop_body(body, true);
+                false
+            }
+            TStmtKind::Return(e) => {
+                if let Some(x) = e {
+                    self.expr_move(x);
+                }
+                true
+            }
+            TStmtKind::Break | TStmtKind::Continue => true,
+            TStmtKind::Match {
+                scrutinee, arms, ..
+            } => {
+                self.expr_read(scrutinee);
+                let entry = self.clone_state();
+                let mut exits: Vec<State> = Vec::new();
+                let mut catchall = false;
+                for arm in arms {
+                    if matches!(arm.pat, TPat::Wildcard | TPat::Bind { .. }) {
+                        catchall = true;
+                    }
+                    self.restore_state(entry.clone());
+                    // pattern bindings become live slots
+                    let mut binds = Vec::new();
+                    collect_pat_bind_list(&arm.pat, &mut binds);
+                    for (slot, ty, name) in binds {
+                        self.slots.insert(slot, (ty, false, name));
+                        self.init.insert(slot, InitState::Live);
+                    }
+                    if let Some(g) = &arm.guard {
+                        self.expr_read(g);
+                    }
+                    self.block(&arm.body);
+                    exits.push(self.clone_state());
+                }
+                // merge arm exits; include entry state when the match may
+                // fall through (no catch-all pattern)
+                if !catchall {
+                    exits.push(entry.clone());
+                }
+                self.restore_state(entry);
+                for st in &exits {
+                    self.join_state(st);
+                }
+                false
+            }
+            TStmtKind::Block(b) => {
+                self.block(b);
+                false
+            }
+            TStmtKind::Defer(e) => {
+                self.expr_read(e);
+                false
+            }
+        }
+    }
+
+    /// Analyze a loop body with the entry state; afterwards merge so that
+    /// anything moved inside the body is treated as moved after the loop.
+    fn loop_body(&mut self, body: &TBlock, _may_repeat: bool) {
+        let entry = self.clone_state();
+        self.block(body);
+        let exit = self.clone_state();
+        // merge entry and exit: moved-inside => moved after; live stays live
+        self.restore_state(entry);
+        self.join_state(&exit);
+    }
+
+    fn clone_state(&self) -> State {
+        State {
+            init: self.init.clone(),
+            borr: self.borr.clone(),
+        }
+    }
+    fn restore_state(&mut self, st: State) {
+        self.init = st.init;
+        self.borr = st.borr;
+    }
+    fn join_state(&mut self, other: &State) {
+        // pointwise join over union of slots
+        let keys: std::collections::HashSet<u32> = self
+            .init
+            .keys()
+            .chain(other.init.keys())
+            .copied()
+            .collect();
+        for k in keys {
+            let a = self.init.get(&k).copied().unwrap_or(InitState::Uninit);
+            let b = other.init.get(&k).copied().unwrap_or(InitState::Uninit);
+            let j = join_init(a, b);
+            self.init.insert(k, j);
+        }
+        // borrows: keep the union (conservative)
+        for (k, bs) in &other.borr {
+            let e = self.borr.entry(*k).or_default();
+            for s in &bs.shared {
+                if !e.shared.contains(s) {
+                    e.shared.push(*s);
+                }
+            }
+            if bs.excl.is_some() {
+                e.excl = bs.excl;
+            }
+        }
+    }
+
+    /// Expression in read (borrow) context.
+    fn expr_read(&mut self, e: &TExpr) {
+        self.expr_ctx(e, false);
+    }
+    /// Expression in move (consume) context.
+    fn expr_move(&mut self, e: &TExpr) {
+        self.expr_ctx(e, true);
+    }
+
+    fn expr_ctx(&mut self, e: &TExpr, mv: bool) {
+        match &e.kind {
+            TExprKind::Var { slot, .. } => {
+                if mv {
+                    self.consume(*slot, e.span);
+                } else {
+                    self.read(*slot, e.span);
+                }
+            }
+            TExprKind::Unary { op, expr } => {
+                if *op == UnOp::Ref {
+                    if let TExprKind::Var { slot, .. } = &expr.kind {
+                        self.borrow_shared(*slot, e.span);
+                        return;
+                    }
+                }
+                self.expr_ctx(expr, false);
+            }
+            TExprKind::Binary { op, lhs, rhs } => {
+                // `=` inside an expression: rhs moves, lhs is a place
+                if matches!(
+                    op,
+                    BinOp::Assign
+                        | BinOp::AddAssign
+                        | BinOp::SubAssign
+                        | BinOp::MulAssign
+                        | BinOp::DivAssign
+                        | BinOp::ModAssign
+                ) {
+                    self.expr_ctx(rhs, true);
+                    match &lhs.kind {
+                        TExprKind::Var { slot, .. } => {
+                            self.check_assignable_slot(*slot, lhs.span);
+                        }
+                        _ => self.expr_ctx(lhs, false),
+                    }
+                    return;
+                }
+                self.expr_ctx(lhs, false);
+                self.expr_ctx(rhs, false);
+            }
+            TExprKind::Call {
+                func,
+                args,
+                func_sig,
+            } => {
+                self.expr_ctx(func, false);
+                // builtin / unknown signature: all args are borrows
+                let param_tys: Option<Vec<Type>> = if *func_sig == usize::MAX {
+                    None
+                } else {
+                    self.prog
+                        .registry
+                        .funcs
+                        .get(*func_sig)
+                        .map(|s| s.params.iter().map(|p| p.1.clone()).collect())
+                };
+                for (i, a) in args.iter().enumerate() {
+                    let arg_mv = match &param_tys {
+                        Some(pts) => pts
+                            .get(i)
+                            .map(|pt| !matches!(pt, Type::Ref(_)) && a.ty.is_move())
+                            .unwrap_or(false),
+                        None => false,
+                    };
+                    self.expr_ctx(a, arg_mv || (mv && a.ty.is_move() && param_tys.is_none()));
+                }
+            }
+            TExprKind::MethodCall {
+                recv, args, func_sig, ..
+            } => {
+                self.expr_ctx(recv, false); // self is always borrowed
+                let param_tys: Option<Vec<Type>> = if *func_sig == usize::MAX {
+                    None
+                } else {
+                    self.prog
+                        .registry
+                        .funcs
+                        .get(*func_sig)
+                        .map(|s| s.params.iter().skip(1).map(|p| p.1.clone()).collect())
+                };
+                for (i, a) in args.iter().enumerate() {
+                    let arg_mv = match &param_tys {
+                        Some(pts) => pts
+                            .get(i)
+                            .map(|pt| !matches!(pt, Type::Ref(_)) && a.ty.is_move())
+                            .unwrap_or(false),
+                        None => false,
+                    };
+                    self.expr_ctx(a, arg_mv);
+                }
+            }
+            TExprKind::Field { recv, .. } => self.expr_ctx(recv, false),
+            TExprKind::Index { recv, index } => {
+                self.expr_ctx(recv, false);
+                self.expr_ctx(index, false);
+            }
+            TExprKind::Slice {
+                recv, start, end, ..
+            } => {
+                self.expr_ctx(recv, false);
+                if let Some(s) = start {
+                    self.expr_ctx(s, false);
+                }
+                if let Some(en) = end {
+                    self.expr_ctx(en, false);
+                }
+            }
+            TExprKind::ArrayLit(items) | TExprKind::TupleLit(items) => {
+                for i in items {
+                    self.expr_ctx(i, true);
+                }
+            }
+            TExprKind::StructLit { fields, .. } => {
+                for (_, fe) in fields {
+                    self.expr_ctx(fe, true);
+                }
+            }
+            TExprKind::EnumLit { args, .. } | TExprKind::New { args, .. } => {
+                for a in args {
+                    self.expr_ctx(a, true);
+                }
+            }
+            TExprKind::Closure { env, .. } => {
+                for e2 in env {
+                    self.expr_ctx(e2, false); // captures are shared
+                }
+            }
+            TExprKind::Block { block, tail } => {
+                let saved = self.clone_state();
+                self.block(block);
+                let _ = saved;
+                if let Some(t) = tail {
+                    self.expr_ctx(t, mv);
+                }
+            }
+            TExprKind::IfExpr { cond, then, else_ } => {
+                self.expr_ctx(cond, false);
+                let saved = self.clone_state();
+                self.expr_ctx(then, mv);
+                let then_st = self.clone_state();
+                self.restore_state(saved);
+                self.expr_ctx(else_, mv);
+                let else_st = self.clone_state();
+                self.restore_state(then_st);
+                self.join_state(&else_st);
+            }
+            TExprKind::MatchExpr { scrutinee, arms } => {
+                self.expr_ctx(scrutinee, false);
+                let entry = self.clone_state();
+                let mut exits = Vec::new();
+                let mut catchall = false;
+                for arm in arms {
+                    if matches!(arm.pat, TPat::Wildcard | TPat::Bind { .. }) {
+                        catchall = true;
+                    }
+                    self.restore_state(entry.clone());
+                    let mut binds = Vec::new();
+                    collect_pat_bind_list(&arm.pat, &mut binds);
+                    for (slot, ty, name) in binds {
+                        self.slots.insert(slot, (ty, false, name));
+                        self.init.insert(slot, InitState::Live);
+                    }
+                    if let Some(g) = &arm.guard {
+                        self.expr_ctx(g, false);
+                    }
+                    self.block(&arm.body);
+                    exits.push(self.clone_state());
+                }
+                if !catchall {
+                    exits.push(entry.clone());
+                }
+                self.restore_state(entry);
+                for st in &exits {
+                    self.join_state(st);
+                }
+            }
+            TExprKind::Try(inner) | TExprKind::Await(inner) => self.expr_ctx(inner, true),
+            TExprKind::Cast { expr, .. } | TExprKind::Typeof(expr) => {
+                self.expr_ctx(expr, false)
+            }
+            TExprKind::Range { start, end, .. } => {
+                self.expr_ctx(start, false);
+                self.expr_ctx(end, false);
+            }
+            TExprKind::InterpStr { parts } => {
+                for p in parts {
+                    if let InterpPart::Expr(e2) = p {
+                        self.expr_ctx(e2, false);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Clone)]
+struct State {
+    init: HashMap<u32, InitState>,
+    borr: HashMap<u32, BorrState>,
+}
+
+fn join_init(a: InitState, b: InitState) -> InitState {
+    use InitState::*;
+    match (a, b) {
+        (x, y) if x == y => x,
+        (Moved, _) | (_, Moved) => Moved,
+        (Uninit, _) | (_, Uninit) => Uninit,
+        _ => Live,
+    }
+}
+
+/// Find the root variable slot of an assignable place expression.
+fn root_slot(e: &TExpr) -> Option<u32> {
+    match &e.kind {
+        TExprKind::Var { slot, .. } => Some(*slot),
+        TExprKind::Field { recv, .. } => root_slot(recv),
+        TExprKind::Index { recv, .. } => root_slot(recv),
+        TExprKind::Slice { recv, .. } => root_slot(recv),
+        _ => None,
+    }
+}
+
+fn collect_pat_bind_list(p: &TPat, out: &mut Vec<(u32, Type, String)>) {
+    match p {
+        TPat::Bind { name, ty, slot } => out.push((*slot, ty.clone(), name.clone())),
+        TPat::Tuple(ps) => ps.iter().for_each(|x| collect_pat_bind_list(x, out)),
+        TPat::Struct { fields, .. } => {
+            fields.iter().for_each(|(_, x)| collect_pat_bind_list(x, out))
+        }
+        TPat::Enum { fields, .. } => {
+            fields.iter().for_each(|x| collect_pat_bind_list(x, out))
+        }
+        TPat::Or(ps) => ps.iter().for_each(|x| collect_pat_bind_list(x, out)),
+        _ => {}
+    }
+}
+
+// ===================== Lint pass =====================
+
+/// Lint warnings: unused variables and unnecessary `mut`.
+pub fn lint_program(prog: &TProgram, diags: &mut Diagnostics) {
+    for m in &prog.modules {
+        for it in &m.items {
+            if let TItem::Func(f) = it {
+                lint_func(prog, f, diags);
+            }
+        }
+    }
+    for f in &prog.synthetic_funcs {
+        lint_func(prog, f, diags);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum BindKind {
+    Param,
+    Local,
+    ForVar,
+    Pat,
+}
+
+fn lint_func(prog: &TProgram, f: &TFunc, diags: &mut Diagnostics) {
+    let file_idx = prog
+        .modules
+        .get(f.module)
+        .map(|m| m.file_idx)
+        .unwrap_or(0);
+    // defs: slot -> (name, span, is_mut, kind)
+    let mut defs: HashMap<u32, (String, Span, bool, BindKind)> = HashMap::new();
+    let mut reads: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut writes: std::collections::HashSet<u32> = std::collections::HashSet::new();
+
+    for (i, p) in f.params.iter().enumerate() {
+        defs.insert(
+            i as u32,
+            (p.name.clone(), p.span, p.is_mut, BindKind::Param),
+        );
+    }
+    lint_block(&f.body, f.body.span, &mut defs, &mut reads, &mut writes);
+
+    for (slot, (name, span, is_mut, kind)) in &defs {
+        if name == "_" || name.starts_with("__") {
+            continue;
+        }
+        if !reads.contains(slot) {
+            diags.error(Diagnostic::warning(
+                file_idx,
+                *span,
+                "Z0501",
+                format!("unused variable `{}`", name),
+            ));
+        }
+        if *is_mut && *kind == BindKind::Local && !writes.contains(slot) {
+            diags.error(Diagnostic::warning(
+                file_idx,
+                *span,
+                "Z0502",
+                format!("variable `{}` does not need to be mutable", name),
+            ));
+        }
+    }
+}
+
+fn lint_block(
+    b: &TBlock,
+    span: Span,
+    defs: &mut HashMap<u32, (String, Span, bool, BindKind)>,
+    reads: &mut std::collections::HashSet<u32>,
+    writes: &mut std::collections::HashSet<u32>,
+) {
+    for s in &b.stmts {
+        lint_stmt(s, span, defs, reads, writes);
+    }
+}
+
+fn lint_stmt(
+    s: &TStmt,
+    span: Span,
+    defs: &mut HashMap<u32, (String, Span, bool, BindKind)>,
+    reads: &mut std::collections::HashSet<u32>,
+    writes: &mut std::collections::HashSet<u32>,
+) {
+    match &s.kind {
+        TStmtKind::Let {
+            name,
+            is_mut,
+            init,
+            slot,
+            ..
+        } => {
+            defs.insert(
+                *slot,
+                (name.clone(), s.span, *is_mut, BindKind::Local),
+            );
+            if let Some(i) = init {
+                lint_expr(i, defs, reads, writes);
+            }
+        }
+        TStmtKind::Assign { target, op, value } => {
+            lint_expr(value, defs, reads, writes);
+            // plain `x = v`: the target var is written, not read
+            if op.is_none() {
+                if let TExprKind::Var { slot, .. } = &target.kind {
+                    writes.insert(*slot);
+                } else {
+                    lint_expr(target, defs, reads, writes);
+                    if let Some(rs) = root_slot(target) {
+                        writes.insert(rs);
+                    }
+                }
+            } else {
+                lint_expr(target, defs, reads, writes);
+                if let Some(rs) = root_slot(target) {
+                    reads.insert(rs);
+                    writes.insert(rs);
+                }
+            }
+        }
+        TStmtKind::Expr(e) => lint_expr(e, defs, reads, writes),
+        TStmtKind::If { cond, then, else_ } => {
+            lint_expr(cond, defs, reads, writes);
+            lint_block(then, span, defs, reads, writes);
+            if let Some(el) = else_ {
+                match el {
+                    TElse::Block(b) => lint_block(b, span, defs, reads, writes),
+                    TElse::If(st) => lint_stmt(st, span, defs, reads, writes),
+                }
+            }
+        }
+        TStmtKind::While { cond, body } => {
+            lint_expr(cond, defs, reads, writes);
+            lint_block(body, span, defs, reads, writes);
+        }
+        TStmtKind::For {
+            var,
+            var_slot,
+            iter,
+            body,
+            var_ty,
+            ..
+        } => {
+            defs.insert(
+                *var_slot,
+                (var.clone(), s.span, true, BindKind::ForVar),
+            );
+            let _ = var_ty;
+            lint_expr(iter, defs, reads, writes);
+            lint_block(body, span, defs, reads, writes);
+        }
+        TStmtKind::Loop { body } => lint_block(body, span, defs, reads, writes),
+        TStmtKind::Return(e) => {
+            if let Some(x) = e {
+                lint_expr(x, defs, reads, writes);
+            }
+        }
+        TStmtKind::Match {
+            scrutinee, arms, ..
+        } => {
+            lint_expr(scrutinee, defs, reads, writes);
+            for a in arms {
+                lint_pat(&a.pat, s.span, defs);
+                if let Some(g) = &a.guard {
+                    lint_expr(g, defs, reads, writes);
+                }
+                lint_block(&a.body, span, defs, reads, writes);
+            }
+        }
+        TStmtKind::Block(b) => lint_block(b, span, defs, reads, writes),
+        TStmtKind::Defer(e) => lint_expr(e, defs, reads, writes),
+        _ => {}
+    }
+}
+
+fn lint_pat(
+    p: &TPat,
+    span: Span,
+    defs: &mut HashMap<u32, (String, Span, bool, BindKind)>,
+) {
+    match p {
+        TPat::Bind { name, ty: _, slot } => {
+            defs.insert(*slot, (name.clone(), span, false, BindKind::Pat));
+        }
+        TPat::Tuple(ps) => ps.iter().for_each(|x| lint_pat(x, span, defs)),
+        TPat::Struct { fields, .. } => {
+            fields.iter().for_each(|(_, x)| lint_pat(x, span, defs))
+        }
+        TPat::Enum { fields, .. } => fields.iter().for_each(|x| lint_pat(x, span, defs)),
+        TPat::Or(ps) => ps.iter().for_each(|x| lint_pat(x, span, defs)),
+        TPat::Range(lo, hi) => {
+            let _ = (lo, hi);
+        }
+        _ => {}
+    }
+}
+
+fn lint_expr(
+    e: &TExpr,
+    defs: &mut HashMap<u32, (String, Span, bool, BindKind)>,
+    reads: &mut std::collections::HashSet<u32>,
+    writes: &mut std::collections::HashSet<u32>,
+) {
+    // pre-order: record var reads, then recurse
+    if let TExprKind::Var { slot, .. } = &e.kind {
+        reads.insert(*slot);
+    }
+    match &e.kind {
+        TExprKind::Unary { expr, .. } => lint_expr(expr, defs, reads, writes),
+        TExprKind::Binary { lhs, rhs, .. } => {
+            lint_expr(lhs, defs, reads, writes);
+            lint_expr(rhs, defs, reads, writes);
+        }
+        TExprKind::Call { func, args, .. } => {
+            lint_expr(func, defs, reads, writes);
+            for a in args {
+                lint_expr(a, defs, reads, writes);
+            }
+        }
+        TExprKind::MethodCall { recv, args, .. } => {
+            lint_expr(recv, defs, reads, writes);
+            for a in args {
+                lint_expr(a, defs, reads, writes);
+            }
+        }
+        TExprKind::Field { recv, .. } => lint_expr(recv, defs, reads, writes),
+        TExprKind::Index { recv, index } => {
+            lint_expr(recv, defs, reads, writes);
+            lint_expr(index, defs, reads, writes);
+        }
+        TExprKind::Slice {
+            recv, start, end, ..
+        } => {
+            lint_expr(recv, defs, reads, writes);
+            if let Some(s) = start {
+                lint_expr(s, defs, reads, writes);
+            }
+            if let Some(en) = end {
+                lint_expr(en, defs, reads, writes);
+            }
+        }
+        TExprKind::ArrayLit(items) | TExprKind::TupleLit(items) => {
+            for i in items {
+                lint_expr(i, defs, reads, writes);
+            }
+        }
+        TExprKind::StructLit { fields, .. } => {
+            for (_, fe) in fields {
+                lint_expr(fe, defs, reads, writes);
+            }
+        }
+        TExprKind::EnumLit { args, .. } | TExprKind::New { args, .. } => {
+            for a in args {
+                lint_expr(a, defs, reads, writes);
+            }
+        }
+        TExprKind::Closure { env, .. } => {
+            for e2 in env {
+                lint_expr(e2, defs, reads, writes);
+            }
+        }
+        TExprKind::Block { block, tail } => {
+            lint_block(block, e.span, defs, reads, writes);
+            if let Some(t) = tail {
+                lint_expr(t, defs, reads, writes);
+            }
+        }
+        TExprKind::IfExpr { cond, then, else_ } => {
+            lint_expr(cond, defs, reads, writes);
+            lint_expr(then, defs, reads, writes);
+            lint_expr(else_, defs, reads, writes);
+        }
+        TExprKind::MatchExpr { scrutinee, arms } => {
+            lint_expr(scrutinee, defs, reads, writes);
+            for a in arms {
+                lint_pat(&a.pat, e.span, defs);
+                if let Some(g) = &a.guard {
+                    lint_expr(g, defs, reads, writes);
+                }
+                lint_block(&a.body, e.span, defs, reads, writes);
+            }
+        }
+        TExprKind::Try(inner) | TExprKind::Await(inner) | TExprKind::Typeof(inner) => {
+            lint_expr(inner, defs, reads, writes)
+        }
+        TExprKind::Cast { expr, .. } => lint_expr(expr, defs, reads, writes),
+        TExprKind::Range { start, end, .. } => {
+            lint_expr(start, defs, reads, writes);
+            lint_expr(end, defs, reads, writes);
+        }
+        TExprKind::InterpStr { parts } => {
+            for p in parts {
+                if let InterpPart::Expr(e2) = p {
+                    lint_expr(e2, defs, reads, writes);
+                }
+            }
+        }
+        _ => {}
     }
 }

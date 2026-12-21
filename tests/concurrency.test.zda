@@ -1,0 +1,11 @@
+// Concurrency primitives: spawn/join/sleep.
+func work() -> int {
+    sleep(5)
+    return 21
+}
+func main() {
+    let h = spawn(work)
+    let r = join(h)
+    assert_eq(r * 2, 42)
+    sleep(1)
+}

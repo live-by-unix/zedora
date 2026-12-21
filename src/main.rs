@@ -25,6 +25,8 @@ fn dispatch(args: &[String]) -> i32 {
         "build" => cmd_build(&args[1..]),
         "run" => cmd_run(&args[1..]),
         "check" => cmd_check(&args[1..]),
+        "lint" => cmd_lint(&args[1..]),
+        "doc" => cmd_doc(&args[1..]),
         "test" => cmd_test(&args[1..]),
         "clean" => cmd_clean(&args[1..]),
         "fmt" => cmd_fmt(&args[1..]),
@@ -54,6 +56,8 @@ fn usage() {
     println!("    build [file.zda]    Compile to a native executable (AOT via LLVM)");
     println!("    run [file.zda]      Build and run a native executable");
     println!("    check [file.zda]    Type-check without code generation");
+    println!("    lint [file.zda]      Lint: report warnings (unused vars, unneeded mut)");
+    println!("    doc [path] [opts]    Generate Markdown API docs (zdoc)");
     println!("    test [dir]          Run tests in tests/ (default: tests/)");
     println!("    clean               Remove build artifacts");
     println!("    fmt [file.zda]      Format Zedora source code");
@@ -205,6 +209,37 @@ fn cmd_check(args: &[String]) -> i32 {
     }
 }
 
+fn cmd_lint(args: &[String]) -> i32 {
+    let Some(path) = find_source(args) else {
+        eprintln!("error: no .zda source file found");
+        return 2;
+    };
+    let mut opts = compile_opts(&path);
+    opts.lint = true;
+    match compile(&opts) {
+        Ok(p) => {
+            let s = p.diags.render(&p.map);
+            eprint!("{}", s);
+            let w = p.diags.warnings();
+            if p.diags.has_errors() {
+                println!("lint: {} error(s), {} warning(s)", p.diags.errors(), w);
+                1
+            } else {
+                println!("lint: ok ({} warning(s))", w);
+                0
+            }
+        }
+        Err(e) => {
+            eprint!("{}", e.diags.render(&e.map));
+            1
+        }
+    }
+}
+
+fn cmd_doc(args: &[String]) -> i32 {
+    zdoc::run(args)
+}
+
 fn cmd_emit_ir(args: &[String]) -> i32 {
     let Some(path) = find_source(args) else {
         eprintln!("error: no .zda source file found");
@@ -334,7 +369,7 @@ fn build_native(path: &Path, opts: &BuildOpts) -> i32 {
         cmd.arg("-o").arg(&out_base);
     }
     let optflag = format!("-O{}", opts.opt);
-    cmd.arg(&optflag).arg("-lm");
+    cmd.arg(&optflag).arg("-lm").arg("-lpthread");
     if opts.debug {
         cmd.arg("-g");
     }

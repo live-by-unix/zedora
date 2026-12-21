@@ -16,3 +16,7 @@ zlex = { path = "../crates/zlex" }
 zast = { path = "../crates/zast" }
 zparse = { path = "../crates/zparse" }
 walkdir = { workspace = true }
+
+[lib]
+name = "zdoc"
+path = "src/lib.rs"

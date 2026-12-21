@@ -249,6 +249,10 @@ pub struct Vm<'p> {
     expr_flow: Option<Flow>,
     /// index into `funcs` where synthetic (closure) funcs begin
     syn_base: usize,
+    /// completed spawn() results, keyed by task id (interpreter executes
+    /// spawned tasks eagerly — values are Rc-shared and cannot cross threads)
+    tasks: HashMap<i64, V>,
+    next_task: i64,
     pub output: String,
     pub had_error: Option<String>,
 }
@@ -279,6 +283,8 @@ impl<'p> Vm<'p> {
             propagate: None,
             expr_flow: None,
             syn_base,
+            tasks: HashMap::new(),
+            next_task: 0,
             output: String::new(),
             had_error: None,
         }
@@ -817,11 +823,32 @@ impl<'p> Vm<'p> {
                 }
                 self.call_sig(*func_sig, &vs)
             }
-            TExprKind::Field { recv, field, .. } => {
+            TExprKind::Field {
+                recv,
+                field,
+                name,
+            } => {
                 let r = self.expr(recv);
                 match r {
-                    V::Strukt(s) => s.borrow().fields.get(*field).cloned().unwrap_or(V::Void),
-                    V::Tup(t) => t.borrow().get(*field).cloned().unwrap_or(V::Void),
+                    V::Strukt(s) => {
+                        // Deferred (name-based) field access cannot be
+                        // resolved: struct values store fields positionally.
+                        // Monomorphization rewrites these to indices.
+                        if *field != usize::MAX {
+                            s.borrow().fields.get(*field).cloned().unwrap_or(V::Void)
+                        } else {
+                            V::Void
+                        }
+                    }
+                    V::Tup(t) => {
+                        if *field != usize::MAX {
+                            t.borrow().get(*field).cloned().unwrap_or(V::Void)
+                        } else if let Ok(i) = name.parse::<usize>() {
+                            t.borrow().get(i).cloned().unwrap_or(V::Void)
+                        } else {
+                            V::Void
+                        }
+                    }
                     _ => V::Void,
                 }
             }
@@ -1296,6 +1323,28 @@ impl<'p> Vm<'p> {
                     .unwrap_or_else(|| "panic".into());
                 panic!("{}", msg);
             }
+            "sleep" => {
+                let ms = args.first().map(|v| v.to_i64()).unwrap_or(0);
+                if ms > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+                }
+                V::Void
+            }
+            "spawn" => {
+                // Eager task: run the closure now and stash its result.
+                // (The interpreter cannot share Rc values across threads;
+                // the native backend uses real pthreads.)
+                let f = args.first().cloned().unwrap_or(V::Void);
+                let r = self.call_value(&f, &[], usize::MAX);
+                let id = self.next_task;
+                self.next_task += 1;
+                self.tasks.insert(id, r);
+                V::Int(id)
+            }
+            "join" => {
+                let id = args.first().map(|v| v.to_i64()).unwrap_or(-1);
+                self.tasks.remove(&id).unwrap_or(V::Void)
+            }
             "assert" | "assert_eq" => {
                 let ok = if base == "assert" {
                     args.first().map(|v| v.truthy()).unwrap_or(false)
@@ -1321,6 +1370,27 @@ impl<'p> Vm<'p> {
                     _ => 0,
                 };
                 V::Int(n)
+            }
+            "bm.dyn" => {
+                // Dynamic dispatch for generic/dynamic receivers:
+                // args = [recv, method-name-string, call args...]
+                let recv = args.first().cloned().unwrap_or(V::Void);
+                let m = args.get(1).map(stringify).unwrap_or_default();
+                let rest = if args.len() > 2 { &args[2..] } else { &[][..] };
+                let mut vs = Vec::with_capacity(rest.len() + 1);
+                vs.push(recv);
+                vs.extend(rest.iter().cloned());
+                // char predicates only exist under the `bc.` prefix
+                let prefix = if matches!(
+                    m.as_str(),
+                    "is_digit" | "is_alpha" | "is_alnum" | "is_whitespace" | "is_upper"
+                        | "is_lower"
+                ) {
+                    "bc."
+                } else {
+                    "bm."
+                };
+                self.call_builtin(&format!("{}{}", prefix, m), &vs)
             }
             "bm.len" | "bm.length" => {
                 let v = args.first().cloned().unwrap_or(V::Void);

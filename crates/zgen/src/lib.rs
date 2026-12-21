@@ -989,6 +989,31 @@ impl<'a> Gen<'a> {
                 let _ = writeln!(self.out, "  %v{} = call {} @zrt_read_line()", r, ZVAL);
                 format!("%v{}", r)
             }
+            "sleep" => {
+                // arg is a ZVal; extract the integer payload as i64 ms
+                let ms = args
+                    .first()
+                    .map(|a| {
+                        let p = self.fresh();
+                        let _ = writeln!(self.out, "  %v{} = extractvalue {} {}, 1", p, ZVAL, a);
+                        format!("%v{}", p)
+                    })
+                    .unwrap_or_else(|| "0".to_string());
+                let _ = writeln!(self.out, "  call void @zrt_sleep(i64 {})", ms);
+                self.zero_zval()
+            }
+            "spawn" => {
+                let f = args.first().cloned().unwrap_or_else(|| self.zero_zval());
+                let r = self.fresh();
+                let _ = writeln!(self.out, "  %v{} = call {} @zrt_spawn({} {})", r, ZVAL, ZVAL, f);
+                format!("%v{}", r)
+            }
+            "join" => {
+                let h = args.first().cloned().unwrap_or_else(|| self.zero_zval());
+                let r = self.fresh();
+                let _ = writeln!(self.out, "  %v{} = call {} @zrt_join({} {})", r, ZVAL, ZVAL, h);
+                format!("%v{}", r)
+            }
             "exit" => {
                 let code = args
                     .first()
@@ -1054,6 +1079,47 @@ impl<'a> Gen<'a> {
     fn builtin_method(&mut self, m: &str, args: &[String]) -> String {
         let recv = args.first().cloned().unwrap_or_else(|| self.zero_zval());
         let arg1 = args.get(1).cloned();
+        if m == "dyn" {
+            // args: [recv, method-name-zval, call args...]
+            // Dispatch through zrt_dyn_method at runtime.
+            let name = arg1.clone().unwrap_or_else(|| self.zero_zval());
+            let rest = &args[2.min(args.len())..];
+            let n = rest.len();
+            let (arrp, aptr) = if n > 0 {
+                let arr = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = alloca [{} x {}]",
+                    arr, n, ZVAL
+                );
+                for (i, a) in rest.iter().enumerate() {
+                    let slot = self.fresh();
+                    let _ = writeln!(
+                        self.out,
+                        "  %v{} = getelementptr [{} x {}], ptr %v{}, i64 0, i64 {}",
+                        slot, n, ZVAL, arr, i
+                    );
+                    let _ = writeln!(self.out, "  store {} {}, ptr %v{}", ZVAL, a, slot);
+                }
+                let p = self.fresh();
+                let _ = writeln!(
+                    self.out,
+                    "  %v{} = getelementptr [{} x {}], ptr %v{}, i64 0, i64 0",
+                    p, n, ZVAL, arr
+                );
+                (Some(format!("%v{}", arr)), format!("%v{}", p))
+            } else {
+                (None, "null".to_string())
+            };
+            let _ = arrp;
+            let r = self.fresh();
+            let _ = writeln!(
+                self.out,
+                "  %v{} = call {} @zrt_dyn_method({} {}, {} {}, ptr {}, i64 {})",
+                r, ZVAL, ZVAL, recv, ZVAL, name, aptr, n
+            );
+            return format!("%v{}", r);
+        }
         match m {
             "len" | "length" => {
                 let n = self.fresh();
@@ -2363,6 +2429,10 @@ declare %zval @zrt_char_is(%zval, i64)
 declare %zval @zrt_is_variant(%zval, i64, i64)
 declare %zval @zrt_unwrap(%zval)
 declare %zval @zrt_unwrap_or(%zval, %zval)
+declare %zval @zrt_dyn_method(%zval, %zval, ptr, i64)
+declare %zval @zrt_spawn(%zval)
+declare %zval @zrt_join(%zval)
+declare void @zrt_sleep(i64)
 declare %zval @zrt_struct_new(i64, i64)
 declare %zval @zrt_enum_new(i64, i64, i64)
 declare %zval @zrt_tuple_new(i64)

@@ -17,6 +17,7 @@ zsem = { path = "../crates/zsem" }
 zvm = { path = "../crates/zvm" }
 zgen = { path = "../crates/zgen" }
 zrt = { path = "../crates/zrt" }
+zdoc = { path = "../zdoc" }
 clap = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true }

@@ -57,8 +57,9 @@ parenthesized expressions.
 Primitives: `bool char string int i8 i16 i32 i64 i128 u8 u16 u32 u64 u128
 float double void dyn`. Composites: `[T]` arrays, `(T, U)` tuples,
 `S?`/`Option<T>`, `Result<T, E>`, `fn(A) -> R`, user structs/enums,
-`&T` references (partial). Generic syntax `Name<T>` is parsed; full
-monomorphization is not yet implemented.
+`&T`/`dyn` references (typed; auto-deref member access). Generic functions
+`func f<T>(x: T)` are monomorphized at each concrete call site; generic
+methods and calls inside generic bodies are supported.
 
 ## Patterns
 
@@ -86,5 +87,18 @@ enum `Name::Var(p...)` or bare `Var(p...)`, `Some(x)`/`None`,
   calls. Bodies may be expressions (`|x| x + y`) or blocks
   (`|x| { let y = x * 2; y + 1 }`). Nested closures capture through
   enclosing closures; each loop iteration gets a fresh environment.
-- `async`/`await`, traits dispatch, generics: parsed; limited backend support.
-- No ownership/borrow checker yet — see DEVELOPMENT_STATUS.md.
+- `async func` bodies run eagerly; postfix `expr await` yields the value
+  (run-to-completion semantics, no scheduler).
+- `spawn(f)` starts a task and returns a handle; `join(h)` waits and
+  returns the result; `sleep(ms)` sleeps. Native builds use real threads;
+  the interpreter runs spawned tasks eagerly.
+- Traits: `trait T { func m(self) -> R }` declares signatures;
+  `impl T for Type` is checked for required methods (Z0450–Z0454) and
+  dispatches statically, including through generic instantiations.
+- Generics monomorphize per call site; type arguments are inferred.
+- Ownership/borrow checking reports use of possibly-uninitialized variables
+  (Z0504), assignment to immutable bindings (Z0509), and assignment to
+  borrowed variables (Z0508). Values are shared references — there is no
+  move semantics.
+- `zedora lint` reports unused variables (Z0501) and unneeded `mut`
+  (Z0502); `zedora doc` generates Markdown API docs via zdoc.

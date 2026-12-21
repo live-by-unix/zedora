@@ -94,6 +94,7 @@ ZVal zrt_char_is(ZVal c, int64_t kind);
 ZVal zrt_is_variant(ZVal e, int64_t eid, int64_t var);
 ZVal zrt_unwrap(ZVal e);
 ZVal zrt_unwrap_or(ZVal e, ZVal dflt);
+ZVal zrt_dyn_method(ZVal recv, ZVal name, ZVal *args, int64_t nargs);
 int64_t zrt_str_len(ZVal s);
 int64_t zrt_str_eq(ZVal a, ZVal b);
 
@@ -163,3 +164,8 @@ void   zrt_panic_val(ZVal v);
 }
 #endif
 #endif /* ZRT_H */
+
+/* ---- concurrency primitives ---- */
+ZVal zrt_spawn(ZVal fn);
+ZVal zrt_join(ZVal h);
+void zrt_sleep(int64_t ms);

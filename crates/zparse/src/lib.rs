@@ -209,7 +209,7 @@ impl<'a> Parser<'a> {
         let kind = match &self.tok().kind {
             TokenKind::Keyword(Keyword::Import) => ItemKind::Import(self.parse_import()),
             TokenKind::Keyword(Keyword::Func) => {
-                let mut f = self.parse_func(false, is_async);
+                let mut f = self.parse_func(false, is_async, false);
                 f.is_extern = is_extern;
                 ItemKind::Func(f)
             }
@@ -400,7 +400,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_func(&mut self, is_method: bool, is_async: bool) -> Func {
+    fn parse_func(&mut self, is_method: bool, is_async: bool, sig_only: bool) -> Func {
         self.expect_kw(Keyword::Func, "'func'");
         let mut name = String::new();
         if let TokenKind::Ident(s) = &self.tok().kind {
@@ -492,7 +492,11 @@ impl<'a> Parser<'a> {
             None
         };
         let where_clause = self.parse_where_clause();
-        let body = self.parse_block();
+        let body = if sig_only && !self.check(&TokenKind::LBrace) {
+            Block { stmts: Vec::new(), span: self.span() }
+        } else {
+            self.parse_block()
+        };
         Func {
             name,
             type_params,
@@ -718,7 +722,7 @@ impl<'a> Parser<'a> {
                 self.bump();
             }
             if self.check_kw(Keyword::Func) {
-                let mut f = self.parse_func(true, false);
+                let mut f = self.parse_func(true, false, false);
                 f.is_method = true;
                 items.push(Item {
                     kind: ItemKind::Func(f),
@@ -771,7 +775,7 @@ impl<'a> Parser<'a> {
                 self.bump();
             }
             if self.check_kw(Keyword::Func) {
-                let f = self.parse_func(false, false);
+                let f = self.parse_func(false, false, true);
                 items.push(Item {
                     kind: ItemKind::Func(f),
                     span: self.span(),

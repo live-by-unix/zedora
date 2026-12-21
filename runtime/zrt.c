@@ -1065,3 +1065,132 @@ int64_t zrt_len(ZVal v) {
         default: return 0;
     }
 }
+
+/* Dynamic method dispatch for generic/dynamic receivers (`x.m(...)`
+ * where the receiver type is a type parameter or `dyn`). `name` is a
+ * string ZVal; `args`/`nargs` are the call arguments (excluding the
+ * receiver and the name). Returns zrt_void() for unknown methods. */
+ZVal zrt_dyn_method(ZVal recv, ZVal name, ZVal *args, int64_t nargs) {
+    const char *m = "";
+    int64_t mlen = 0;
+    if (name.tag == ZV_STR) {
+        ZStr *s = (ZStr *)(intptr_t)name.payload;
+        m = s->data;
+        mlen = s->len;
+    }
+#define ZM(n) (mlen == (int64_t)(sizeof(n) - 1) && memcmp(m, n, sizeof(n) - 1) == 0)
+    ZVal a0 = nargs > 0 ? args[0] : zrt_null();
+    ZVal a1 = nargs > 1 ? args[1] : zrt_null();
+    if (ZM("len") || ZM("length")) return zrt_int(zrt_len(recv));
+    if (ZM("is_empty")) return zrt_bool(zrt_len(recv) == 0);
+    if (ZM("push")) { ZVal t = recv; zrt_arr_push(&t, a0); return zrt_void(); }
+    if (ZM("pop")) return zrt_arr_pop(recv);
+    if (ZM("first") || ZM("last")) {
+        int64_t n = zrt_len(recv);
+        if (n <= 0) {
+            ZVal e = zrt_enum_new(ZOPT_ID, ZOPT_NONE, 0);
+            return e;
+        }
+        ZVal idx = zrt_int(ZM("first") ? 0 : n - 1);
+        ZVal elem = zrt_index(recv, idx);
+        ZVal e = zrt_enum_new(ZOPT_ID, ZOPT_SOME, 1);
+        ((ZEnum *)(intptr_t)e.payload)->payload[0] = elem;
+        return e;
+    }
+    if (ZM("contains")) return zrt_bool(zrt_contains(recv, a0).payload != 0);
+    if (ZM("clear")) {
+        if (recv.tag == ZV_ARRAY) {
+            ZArr *a = (ZArr *)(intptr_t)recv.payload;
+            a->len = 0;
+        }
+        return zrt_void();
+    }
+    if (ZM("repeat")) return zrt_str_repeat(recv, a0.payload);
+    if (ZM("to_upper")) {
+        if (recv.tag == ZV_CHAR) return zrt_char_upper(recv);
+        return zrt_str_upper(recv);
+    }
+    if (ZM("to_lower")) {
+        if (recv.tag == ZV_CHAR) return zrt_char_lower(recv);
+        return zrt_str_lower(recv);
+    }
+    if (ZM("trim")) return zrt_str_trim(recv);
+    if (ZM("starts_with")) return zrt_starts_with(recv, a0);
+    if (ZM("ends_with")) return zrt_ends_with(recv, a0);
+    if (ZM("to_string") || ZM("str") || ZM("stringify"))
+        return zrt_str_from_val(recv);
+    if (ZM("is_some") || ZM("is_none") || ZM("is_ok") || ZM("is_err")) {
+        int64_t eid, want;
+        if (ZM("is_some")) { eid = ZOPT_ID; want = ZOPT_SOME; }
+        else if (ZM("is_none")) { eid = ZOPT_ID; want = ZOPT_NONE; }
+        else if (ZM("is_ok")) { eid = ZRES_ID; want = 0; }
+        else { eid = ZRES_ID; want = 1; }
+        return zrt_bool(zrt_is_variant(recv, eid, want).payload != 0);
+    }
+    if (ZM("unwrap")) return zrt_unwrap(recv);
+    if (ZM("unwrap_or")) return zrt_unwrap_or(recv, a0);
+    if (ZM("is_digit") || ZM("is_alpha") || ZM("is_alnum") ||
+        ZM("is_whitespace") || ZM("is_upper") || ZM("is_lower")) {
+        int64_t kind = ZM("is_digit") ? 0 : ZM("is_alpha") ? 1 :
+                       ZM("is_alnum") ? 2 : ZM("is_whitespace") ? 3 :
+                       ZM("is_upper") ? 4 : 5;
+        return zrt_char_is(recv, kind);
+    }
+#undef ZM
+    return zrt_void();
+}
+
+/* ---------- concurrency primitives ---------- */
+
+#include <pthread.h>
+#include <time.h>
+#include <unistd.h>
+
+typedef struct ZTask {
+    pthread_t th;
+    int started;
+    int done;
+    ZVal fn;
+    ZVal result;
+} ZTask;
+
+static void *zrt_task_main(void *p) {
+    ZTask *t = (ZTask *)p;
+    t->result = zrt_invoke(t->fn, NULL, 0);
+    t->done = 1;
+    return NULL;
+}
+
+/* spawn(fn) -> task handle (int payload = ZTask*) */
+ZVal zrt_spawn(ZVal fn) {
+    ZTask *t = (ZTask *)zrt_alloc(sizeof(ZTask));
+    memset(t, 0, sizeof(*t));
+    t->fn = fn;
+    t->result = zrt_void();
+    if (pthread_create(&t->th, NULL, zrt_task_main, t) == 0) {
+        t->started = 1;
+    } else {
+        t->done = 1;
+    }
+    ZVal h = { ZV_INT, 0, (int64_t)(intptr_t)t };
+    return h;
+}
+
+/* join(handle) -> task result (waits for completion) */
+ZVal zrt_join(ZVal h) {
+    ZTask *t = (ZTask *)(intptr_t)h.payload;
+    if (t == NULL) return zrt_void();
+    if (t->started && !t->done) pthread_join(t->th, NULL);
+    ZVal r = t->result;
+    free(t);
+    return r;
+}
+
+/* sleep(milliseconds) */
+void zrt_sleep(int64_t ms) {
+    if (ms <= 0) return;
+    struct timespec ts;
+    ts.tv_sec = ms / 1000;
+    ts.tv_nsec = (ms % 1000) * 1000000L;
+    nanosleep(&ts, NULL);
+}

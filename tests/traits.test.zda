@@ -1,0 +1,20 @@
+// Traits: declarations, impl Trait for Type validation, and dispatch
+// through monomorphized generics.
+trait Greet {
+    func greet(self) -> string
+}
+struct Dog {}
+impl Greet for Dog {
+    func greet(self) -> string { return "woof" }
+}
+struct Cat {}
+impl Greet for Cat {
+    func greet(self) -> string { return "meow" }
+}
+func speak<T>(x: T) -> string { return x.greet() }
+func main() {
+    let d = Dog {}
+    assert_eq(d.greet(), "woof")
+    assert_eq(speak(Dog {}), "woof")
+    assert_eq(speak(Cat {}), "meow")
+}

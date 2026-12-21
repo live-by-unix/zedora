@@ -1,0 +1,21 @@
+// Generics: monomorphization of generic functions at concrete call sites.
+func id<T>(x: T) -> T { return x }
+func add<T>(a: T, b: T) -> T { return a + b }
+func head<T>(a: [T]) -> T { return a[0] }
+struct Box { v: int }
+func unbox<T>(b: T) -> int { return b.v }
+func describe<T>(x: T) -> int { return x.len() }
+func main() {
+    assert_eq(id(42), 42)
+    assert_eq(id("hi"), "hi")
+    assert_eq(id(true), true)
+    assert_eq(id(id(7)), 7)
+    assert_eq(add(1, 2), 3)
+    assert_eq(add("a", "b"), "ab")
+    assert_eq(head([10, 20]), 10)
+    assert_eq(unbox(Box { v: 5 }), 5)
+    assert_eq(describe("hello"), 5)
+    assert_eq(describe([1, 2, 3]), 3)
+    let a = id([1, 2, 3])
+    assert_eq(a[1], 2)
+}
